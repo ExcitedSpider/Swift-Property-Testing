@@ -84,13 +84,13 @@ code. If the tested code crashes, the test process ends without a report ([more]
 
 It needs Swift 6 and has no third-party dependencies.
 
-> **Status:** there is no release yet, and the API may still change.
+> **Status:** 0.1.0 is the first version. The API may still change before 1.0.
 
 ## Adding it to a package
 
 ```swift
 // In `dependencies` of the package:
-.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", branch: "main")
+.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.1.0")
 
 // In `dependencies` of a test target:
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")
