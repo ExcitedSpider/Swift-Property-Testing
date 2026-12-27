@@ -21,6 +21,14 @@ public struct Gen<T>: Sendable {
         return Gen { try all[Int($0.choose(upTo: UInt64(all.count - 1)))].run(&$0) }
     }
 
+    /// Any of the generators, each as often as the number before it says, relative to
+    /// the others. Shrinks towards the first.
+    public static func oneOf(_ first: (Int, Gen<T>), _ others: (Int, Gen<T>)...) -> Gen<T> {
+        let (weights, all) = (([first] + others).map(\.0), ([first] + others).map(\.1))
+        precondition(weights.allSatisfy { $0 > 0 }, "a weight must be at least 1")
+        return Gen { try all[$0.choose(weights: weights)].run(&$0) }
+    }
+
     /// Any of the values, equally often. Shrinks towards the first.
     public static func element(of values: [T]) -> Gen<T> where T: Sendable {
         precondition(!values.isEmpty, "element(of:) needs at least one value")
@@ -39,6 +47,27 @@ public struct Gen<T>: Sendable {
                 if result.count >= count.lowerBound, try !source.chooseToContinue(after: result.count, outOf: 10) { break }
                 result.append(try element.run(&source))
                 source.markElement(from: start)
+            }
+            return result
+        }
+    }
+
+    /// A set whose size is in `count`. Shrinks by removing elements. If the elements
+    /// have too few values for the smallest size, the case is discarded.
+    public static func set<E: Hashable & Sendable>(of element: Gen<E>, count: ClosedRange<Int> = 0...100) -> Gen<Set<E>> where T == Set<E> {
+        precondition(count.lowerBound >= 0)
+        return Gen { source in
+            var result: Set<E> = []
+            var duplicates = 0
+            while result.count < count.upperBound {
+                let start = source.recording.count
+                if result.count >= count.lowerBound, try !source.chooseToContinue(after: result.count, outOf: 10) { break }
+                let isNew = result.insert(try element.run(&source)).inserted
+                source.markElement(from: start)
+                if isNew { continue }
+                duplicates += 1
+                // An exhaustive check gets the same set without the duplicate.
+                if source.isExhaustive || duplicates == 100 { throw Discard() }
             }
             return result
         }

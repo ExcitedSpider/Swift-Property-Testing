@@ -145,7 +145,7 @@ public func closing<S>(
 ) -> Action<S> {
     precondition(times > 0)
     return Action(name: name, closingTimes: times) { _ in
-        Move(description: { "closing: \(name)() × \(times)" }, condition: { try condition?($0) }, run: run)
+        Move(description: { "closing: \(name)() × \(times)" }, permission: { Permission(condition: try condition?($0)) }, run: run)
     }
 }
 
@@ -177,8 +177,7 @@ public func runs<S>(
                 let ending = position < moves.count ? nil : endings[position - moves.count]
                 let name = ending?.name ?? actions[index].name
                 for _ in 0..<(ending?.closingTimes ?? 1) {
-                    let condition = try move.condition(state)
-                    guard log.allows(position, operation: index, name, condition: condition) else { break }
+                    guard log.allows(position, operation: index, name, try move.permission(state)) else { break }
                     try move.run(&state)
                     states.append(state)
                 }

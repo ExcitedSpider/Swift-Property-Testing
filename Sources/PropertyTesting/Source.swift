@@ -54,6 +54,13 @@ public struct Source {
         })
     }
 
+    /// Which of a number of candidates to take that is not known yet. An exhaustive
+    /// check tries the first ones.
+    mutating func chooseCandidate() throws -> Int {
+        let max: UInt64 = 1 << 20 - 1
+        return Int(try isExhaustive ? chooseNumber(upTo: max) : choose(upTo: max))
+    }
+
     /// Like `choose`, but half of the random choices are 0.
     mutating func chooseMostlyZero(upTo max: UInt64) throws -> UInt64 {
         try record(max) { $0.below(2) == 0 ? 0 : $0.upTo(max) }
@@ -94,6 +101,8 @@ public struct Source {
         // They are not alternatives of this search.
         enumeration?.maxima += other.recording
     }
+
+    var isExhaustive: Bool { enumeration != nil }
 
     /// Says that the choices from `start` on made one element.
     mutating func markElement(from start: Int) { elements.append(start..<recording.count) }

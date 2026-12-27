@@ -25,16 +25,28 @@ package indirect enum Formula {
     case finite(Quantifier, Domain)
     /// Not known either way: what lies after the end of an unfinished run.
     case open(Verdict)
-    /// Has the truth value of the formula, and says for each operation with a
-    /// condition whether that ever held.
-    case conditions([Operation: Bool], Formula)
+    /// Has the truth value of the formula, and says which requirements of its steps
+    /// were ever met.
+    case conditions([Requirement: Bool], Formula)
 }
 
-/// An operation, by its place among those of `equivalent` or `runs`, since names
-/// need not be unique.
-package struct Operation: Hashable {
+/// Something that must be true at least once in a check, or an operation was never
+/// really tested.
+package struct Requirement: Hashable {
+    enum Kind: Hashable {
+        /// `when` held.
+        case condition
+        /// `from` gave a value.
+        case candidate
+        /// The left side of a ⇒ in the rule held. There can be several, told apart by
+        /// their place in the formula.
+        case premise(UInt64)
+    }
+    /// The operation's place among those of `equivalent` or `runs`, since names need
+    /// not be unique.
     let index: Int
     let name: String
+    let kind: Kind
 }
 
 package enum Quantifier { case forAll, exists }
@@ -72,8 +84,28 @@ package struct Instance {
 
 package func describe(_ values: Any...) -> String {
     // Quote strings, or an empty one would be invisible.
-    values.map { ($0 as? String)?.debugDescription ?? String(describing: $0) }.joined(separator: ", ")
+    values.map { ($0 as? String)?.debugDescription ?? describeUnordered($0) ?? String(describing: $0) }
+        .joined(separator: ", ")
 }
+
+/// A set or dictionary in a fixed order, since its own differs between processes.
+private func describeUnordered(_ value: Any) -> String? {
+    let mirror = Mirror(reflecting: value)
+    guard mirror.displayStyle == .set || mirror.displayStyle == .dictionary else { return nil }
+    if let empty = value as? any Collection, empty.isEmpty { return String(describing: value) }
+    let elements = mirror.children.map { child -> (key: Any, text: String) in
+        // The elements of a dictionary are pairs.
+        let parts = mirror.displayStyle == .set ? [child.value] : Mirror(reflecting: child.value).children.map(\.value)
+        return (parts[0], parts.map { String(reflecting: $0) }.joined(separator: ": "))
+    }
+    let sorted = elements.sorted { a, b in
+        if let key = a.key as? any Comparable, let isLess = isLess(key, b.key) { return isLess }
+        return a.text < b.text
+    }
+    return "[" + sorted.map(\.text).joined(separator: ", ") + "]"
+}
+
+private func isLess<T: Comparable>(_ a: T, _ b: Any) -> Bool? { (b as? T).map { a < $0 } }
 
 private func finite<S: Collection>(
     _ quantifier: Quantifier, _ domain: S, _ body: @escaping (S.Element) throws -> some Proposition
