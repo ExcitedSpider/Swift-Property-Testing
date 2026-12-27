@@ -54,6 +54,8 @@ final class Evaluator {
     private(set) var mayHaveSimpler = false
 
     private let isReplaying: Bool
+    /// False for the rule of a step, where nothing could record or shrink a sample.
+    private var allowsSampling = true
     private let casesPerSearch: Int
     /// Whether the refuter's next searches are to be longer, to confirm a witness.
     private var isConfirming = false
@@ -63,7 +65,7 @@ final class Evaluator {
     /// Whether each `==>` and each finite ∀ was ever exercised, by place in the formula.
     private var exercised: [UInt64: Bool] = [:]
     /// Whether the condition of each operation ever held, by place in the formula.
-    private var conditions: [UInt64: [Operation: Bool]] = [:]
+    private var conditions: [UInt64: [Requirement: Bool]] = [:]
     /// The values of the enclosing quantifiers, for reporting a thrown error.
     private var trail: [() -> String] = []
 
@@ -94,9 +96,19 @@ final class Evaluator {
     /// Some `==>` never had a true left side, or some ∀ never had an element.
     var hasUnexercisedPart: Bool { exercised.values.contains(false) }
 
-    /// Operations that were drawn, but whose condition never held.
+    /// What was never met for operations that were drawn.
     var neverEnabled: [String] {
-        Set(conditions.values.flatMap { $0.filter { !$0.value }.map(\.key.name) }).sorted()
+        let missing = conditions.values.flatMap { $0.filter { !$0.value }.map(\.key) }
+        func names(_ isIncluded: (Requirement.Kind) -> Bool) -> String? {
+            let names = Set(missing.filter { isIncluded($0.kind) }.map(\.name)).sorted()
+            return names.isEmpty ? nil : names.joined(separator: ", ")
+        }
+        return [
+            names { $0 == .condition }.map { "the condition of \($0) never held" },
+            names { $0 == .candidate }.map { "there was never a value to pick for \($0)" },
+            names { if case .premise = $0 { true } else { false } }
+                .map { "the left side of a ==> in the rule of \($0) never held" },
+        ].compactMap { $0 }
     }
 
     func evaluate(_ formula: Formula) throws -> Finding { try evaluate(formula, negated: false, place: 1) }
@@ -147,6 +159,7 @@ final class Evaluator {
                 ? Finding(verdict: !left.verdict, isVacuous: left.isVacuous, evidence: left.evidence) : right
 
         case .sampled(let quantifier, let draw):
+            guard allowsSampling else { throw SampledRule() }
             let player: Player = (quantifier == .forAll) != negated ? .refuter : .prover
             if let exhaustive {
                 let length = player == .refuter ? exhaustive.length : exhaustive.bound.length
@@ -397,6 +410,26 @@ final class Evaluator {
             throw Thrown(error: error, evidence: trail.enumerated().map { depth, line in
                 String(repeating: "  ", count: depth) + line()
             })
+        }
+    }
+}
+
+/// The rule of a step contains a quantifier over a generator.
+struct SampledRule: Error, CustomStringConvertible {
+    var description: String { "SampledRule: a quantifier in `ensuring` needs a collection, not a generator" }
+}
+
+extension Evaluator {
+    /// Evaluates the rule of a step on its own. Gives the evidence if it fails, and
+    /// whether each `==>` in it was exercised, by place.
+    static func judge(_ rule: Formula) throws -> (failure: [String]?, premises: [UInt64: Bool]) {
+        let evaluator = Evaluator(replaying: [])
+        evaluator.allowsSampling = false
+        do {
+            let finding = try evaluator.evaluate(rule)
+            return (finding.verdict.passes ? nil : finding.evidence(), evaluator.exercised)
+        } catch let thrown as Thrown {
+            throw thrown.error
         }
     }
 }

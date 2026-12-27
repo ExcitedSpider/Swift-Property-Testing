@@ -45,6 +45,44 @@ struct SortedMap {
         }))
 }
 
+@Test func deletingAnyKeyThatIsThere() throws {
+    try check(equivalent(SortedMap(), [Int: Int](),
+        afterAnySequenceOf: {
+            operation("insert", .int, .int) { $0[$1] = $2 } and: { $0[$1] = $2 }
+            operation("delete", from: { $0.keys }) { $0[$1] = nil } and: { $0[$1] = nil }
+        },
+        observing: {
+            query("lookup", from: { $0.keys }) { $0[$1] } and: { $0[$1] }
+            query("count") { $0.count } and: { $0.count }
+        }))
+}
+
+extension SortedMap {
+    /// Takes over the entries of another map. The result is true only if that changed
+    /// nothing, but it can be false then too: it only knows that an empty map is harmless.
+    mutating func merge(_ other: SortedMap) -> Bool {
+        for (key, value) in other.entries { self[key] = value }
+        return other.entries.isEmpty
+    }
+}
+
+@Test func mergeClaimsNoMoreThanItKnows() throws {
+    try check(equivalent(SortedMap(), [Int: Int](),
+        afterAnySequenceOf: {
+            operation("insert", keys, .int) { $0[$1] = $2 } and: { $0[$1] = $2 }
+            combination("merge") {
+                $0.merge($1)
+            } and: {
+                $0.merge($1) { _, new in new }
+            } ensuring: { before, other, after, isUnchanged in
+                isUnchanged ⇒ after ≡ before
+            }
+        },
+        observing: {
+            query("count") { $0.count } and: { $0.count }
+        }))
+}
+
 protocol IntMap {
     subscript(key: Int) -> Int? { get set }
     var count: Int { get }

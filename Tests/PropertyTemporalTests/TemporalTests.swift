@@ -219,6 +219,20 @@ private struct Server {
         }
     }
 
+    @Test func argumentsFromTheState() {
+        func pool(_ size: Int) -> Runs<Set<Int>> {
+            runs(of: []) {
+                operation("open", .int(in: 0...9)) { if $0.count < size { $0.insert($1) } }
+                operation("close", from: { $0 }) { $0.remove($1) }
+                operation("replace", from: { $0 }, .int(in: 0...9)) { $0.remove($1); $0.insert($2) }
+            }
+        }
+        #expect(examine(pool(3) ⊨ □{ $0.count <= 3 }, seed: 1).passes)
+        #expect(examine(pool(3) ⊨ □{ !$0.contains(7) }, seed: 1).evidence.first == "∀ fails for open(7)")
+        #expect(examine(pool(0) ⊨ □{ $0.isEmpty }, seed: 1).headline
+            == "vacuous: there was never a value to pick for close, replace")
+    }
+
     /// Two submits are not enough to lose the third request.
     @Test func exhaustiveRuns() {
         let property = server(losesThird: true, closing: true) ⊨ allAreServed

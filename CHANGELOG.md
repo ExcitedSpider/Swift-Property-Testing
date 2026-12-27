@@ -1,5 +1,22 @@
 # Changes
 
+## 0.3.0
+
+Existing tests compile as before, and seeds and recordings from 0.2.0 lead to the same cases.
+
+New:
+
+- `from:` picks the first argument of an `operation` or a `query` from the state of the trusted model, such as a key that is
+  there. It also works in `runs`.
+- `ensuring:` checks the result of an `operation` or a `combination` with a rule, instead of comparing it.
+- `combination` takes up to two generated arguments, as `operation` does.
+- `Gen.oneOf` takes weights, `Gen.set(of:count:)` makes sets, and `query` takes `by:` to compare results that are not
+  `Equatable`.
+
+Changed:
+
+- Reports show sets and dictionaries in a fixed order.
+
 ## 0.2.0
 
 **Seeds and recordings from 0.1.0 lead to other cases.** Nothing in the way that properties are written has changed, so

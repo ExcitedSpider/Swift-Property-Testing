@@ -11,9 +11,9 @@ private func key(_ bits: UInt64) -> TestKey { TestKey(patriciaBits: bits) }
 
 /// Mostly few keys, so that they collide, some around a power of two, and any key.
 private let anyKey: Gen<TestKey> = Gen<Int>.oneOf(
-    .int(in: 0...7), .int(in: 0...7), .int(in: 0...7),
-    .element(of: [1 << 32, 1 << 32 + 1, .max, .min, -1]),
-    .int
+    (3, .int(in: 0...7)),
+    (1, .element(of: [1 << 32, 1 << 32 + 1, .max, .min, -1])),
+    (1, .int)
 ).map { key(UInt64(bitPattern: Int64($0))) }
 private let anyValue = Gen.int(in: 0...6).map { TestValue(number: $0) }
 
@@ -38,16 +38,16 @@ private func behavesLikeDictionary<Map: MapUnderTest>(
             }
             operation("increment") { $0 = $0.mapValues(successor) } and: { $0 = $0.mapValues(successor) }
             combination("merge") { map, other in
-                let (left, right) = (list(map), list(other))
                 let merged = map.merged(with: other)
                 map = merged.map
-                // The flags may be false when unknown, but must not claim too much.
-                return (!merged.sameAsLeft || list(map) == left) && (!merged.sameAsRight || list(map) == right)
+                return (sameAsLeft: merged.sameAsLeft, sameAsRight: merged.sameAsRight)
             } and: { model, other in
                 model = model.reduce(into: [:]) { result, entry in
                     if let right = other[entry.key] { result[entry.key] = combine(entry.value, right).value }
                 }
-                return true
+            } ensuring: { before, other, after, flags in
+                // They may be false when unknown, but must not claim too much.
+                (flags.sameAsLeft ⇒ after ≡ before) ∧ (flags.sameAsRight ⇒ after ≡ other)
             }
         },
         observing: {

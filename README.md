@@ -71,13 +71,13 @@ theorem is [proved](#what-a-result-means), not only tested.
 
 It needs Swift 6 and has no third-party dependencies.
 
-> **Status:** this is 0.2.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
+> **Status:** this is 0.3.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
 
 ## Adding it to a package
 
 ```swift
 // In `dependencies` of the package:
-.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.2.0")
+.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.3.0")
 
 // In `dependencies` of a test target:
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")
@@ -164,15 +164,18 @@ a sequence that tells them apart.
 | --- | --- |
 | `operation("insert", keys, values) {…} and: {…}` | Does the same to both. Results are compared, if there are any. |
 | `operation("pop", when: {…}) {…} and: {…}` | Is run only where the condition holds. |
+| `operation("delete", from: { $0.keys }) {…} and: {…}` | Picks its argument [from the current state](#arguments-from-the-state). |
+| `operation("push") {…} and: {…} ensuring: {…}` | The result must satisfy [a rule](#rules-for-a-result). |
 | `operation("insert", keys, values, weight: 5) {…} and: {…}` | Is drawn five times as often as a step without a weight. |
-| `combination("merge") {…} and: {…}` | An operation on two versions of each model: the current one and any earlier copy. |
+| `combination("merge") {…} and: {…}` | An operation on two versions of each model: the current one and any earlier copy. Can also take generated arguments, and `ensuring`. |
 
 **`observing`** takes what must not differ:
 
 | Observation | Meaning |
 | --- | --- |
 | `query("count") {…} and: {…}` | Compared after every step. |
-| `query("lookup", keys) {…} and: {…}` | With arguments: compared at random points of the sequence. |
+| `query("lookup", keys) {…} and: {…}` | With arguments, also `from:` the state: compared at random points of the sequence. |
+| `query("first", by: ==) {…} and: {…}` | Compares results that are not `Equatable`, such as tuples, in your own way. |
 | `comparison("==") {…} and: {…}` | Compares the current version with itself and with every earlier copy, after every step. |
 | `invariant("sorted") {…}` | Must hold for the first model after every step. |
 | `abstraction { a in … }` | Maps the first model to the second. Compared after every step. |
@@ -221,6 +224,63 @@ maps grow, and looks up every key after every step:
 
 A weight changes only how often a random check draws a step. An exhaustive check tries each sequence once anyway. If no
 operation is left, for example since the condition of an `if` is false, the check fails.
+
+### Arguments from the state
+
+A random key from a large range is almost never one that is in the map, so deleting it tests little. `from` picks one of
+the values that are there just before the step:
+
+```swift
+@Test func deletingAnyKeyThatIsThere() throws {
+    try check(equivalent(SortedMap(), [Int: Int](),
+        afterAnySequenceOf: {
+            operation("insert", .int, .int) { $0[$1] = $2 } and: { $0[$1] = $2 }
+            operation("delete", from: { $0.keys }) { $0[$1] = nil } and: { $0[$1] = nil }
+        },
+        observing: {
+            query("lookup", from: { $0.keys }) { $0[$1] } and: { $0[$1] }
+            query("count") { $0.count } and: { $0.count }
+        }))
+}
+```
+
+- The closure gets the second model, the trusted one, and gives the values to pick from. A generator for another argument
+  can follow: `operation("update", from: { $0.keys }, .int) {…} and: {…}`.
+- They are sorted, so that a seed picks the same ones again. If they cannot be sorted, return an array in an order that is
+  always the same. Anything else fails the check.
+- If there are none, the step is skipped. If there are none in the whole check, the check fails as vacuous.
+- An exhaustive check tries as many of them as its bound has `values`, the first ones.
+
+### Rules for a result
+
+Sometimes a result is not simply right or wrong. This `merge` returns true only if nothing changed, but false can also mean
+that it does not know. With `ensuring`, the result is not compared, but must satisfy a rule:
+
+```swift
+@Test func mergeClaimsNoMoreThanItKnows() throws {
+    try check(equivalent(SortedMap(), [Int: Int](),
+        afterAnySequenceOf: {
+            operation("insert", keys, .int) { $0[$1] = $2 } and: { $0[$1] = $2 }
+            combination("merge") {
+                $0.merge($1)
+            } and: {
+                $0.merge($1) { _, new in new }
+            } ensuring: { before, other, after, isUnchanged in
+                isUnchanged ⇒ after ≡ before
+            }
+        },
+        observing: {
+            query("count") { $0.count } and: { $0.count }
+        }))
+}
+```
+
+- `before`, `other` and `after` are values of the second model. A copy of the first one would keep it from ever changing in
+  place. For an `operation`, the rule gets `before, after, result`.
+- The second closure returns nothing. The second model must be a value type.
+- The rule is a `Bool` or a formula. Its quantifiers can range over collections, but not over generators.
+- If the left side of a `⇒` in it never holds in the whole check, the check fails as vacuous.
+- A report shows the states, the result, and what the formula says about them.
 
 ### Conditions
 
@@ -325,7 +385,8 @@ Two things fail the check even under a negation:
 
 - **An error thrown by the code under test.** It is shrunk like a counterexample.
 - **Vacuity:** in the whole check, the left side of some `⇒` never held or some ∀ over a collection never had an
-  element, the condition of some operation never held, or more than 10 samples were discarded for each one wanted.
+  element, the condition of some operation never held, `from` never had a value to pick, or more than 10 samples were
+  discarded for each one wanted.
 
 A sampled case where the left side of `⇒` is false is discarded. It never helps a claim to pass, but it can refute one:
 any x where P is false is a counterexample to ∀x. ¬(P → Q).
@@ -360,8 +421,8 @@ values, written out with `element(of:)`. Such a check says nothing about others:
 
 ## Generators
 
-`.int`, `.int(in:)`, `.bool`, `.element(of:)`, `.array(of:count:)` and `.oneOf(…)` are built in, and `map` and
-`flatMap` combine them:
+`.int`, `.int(in:)`, `.bool`, `.element(of:)`, `.array(of:count:)`, `.set(of:count:)` and `.oneOf(…)` are built in, and `map`
+and `flatMap` combine them:
 
 ```swift
 let lists = Gen.array(of: .int)
@@ -374,6 +435,8 @@ let dictionaries = Gen.array(of: keys).map { keys in
 
 **Make values collide where the property needs it.** With a bug in `readOverWrite` that shows only for `j == k`, `keys`
 found it in 20 of 20 runs. Drawing the keys from `.int` missed it in 13 of 20.
+
+`oneOf` takes weights, to make some alternatives more common: `.oneOf((3, .int(in: 0...7)), (1, .int))`.
 
 A custom generator draws numbers from a `Source`, with 0 for the simplest choice. An exhaustive check tries every number
 up to the one you give, so use `.int` for large ranges. Throw `Discard()` to reject a case.
@@ -404,7 +467,7 @@ its line and goes on.
   sampled ones start a new search for each value, so ∀x ∃y can cost 1,000 × 1,000 evaluations, and ∃x ∀y up to 1,000 × 11,000.
 - **Shrinking** prefers fewer steps and elements, then shorter recordings, then smaller numbers. It also tries to remove any
   two steps, and to replace two by one. It still stops at a local minimum: with ten bugs
-  planted in the Patricia tree, 11 of 10,000 reports had one or two steps more than the fewest possible.
+  planted in the Patricia tree, 16 of 10,000 reports had one to three steps more than the fewest possible.
   An inconclusive result is not shrunk, since it is not a counterexample. An exhaustive check does not need to shrink.
 - **A seed** repeats a run only with the same version of the library.
 

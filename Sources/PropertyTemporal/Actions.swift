@@ -3,8 +3,8 @@ import PropertyTesting
 /// Something that can be done to a system `S`, with its arguments drawn.
 struct Move<S> {
     let description: () -> String
-    /// Whether the state allows it, or nil if it has no condition.
-    let condition: (S) throws -> Bool?
+    /// Whether the state allows it.
+    let permission: (S) throws -> Permission
     let run: (inout S) throws -> Void
 }
 
@@ -23,31 +23,53 @@ public struct Action<S> {
     }
 }
 
+extension Action {
+    init<K>(
+        _ name: String, _ argument: Argument<S, K>, weight: Int, when condition: ((S, K) throws -> Bool)?,
+        _ run: @escaping (inout S, K) throws -> Void
+    ) {
+        self.init(name: name, weight: weight) { source in
+            let k = try argument.draw(&source)
+            return Move(
+                description: { "\(name)(\(k.description))" }, permission: { try k.permission(in: $0, when: condition) }
+            ) { try run(&$0, k.value!) }
+        }
+    }
+}
+
 /// When `condition` is given, a step in a state where it does not hold is skipped:
 /// the run goes on from the same state, and does not count it twice. An operation with
 /// `weight: 5` is drawn five times as often as one without.
+///
+/// With `from`, the first argument is one of the values that it gives for the state just
+/// before the step. They are sorted; if they cannot be, give an array in an order that is
+/// always the same. If there are none, the step is skipped.
 public func operation<S>(
     _ name: String, weight: Int = 1, when condition: ((S) throws -> Bool)? = nil, _ run: @escaping (inout S) throws -> Void
 ) -> Action<S> {
-    Action(name: name, weight: weight) { _ in Move(description: { "\(name)()" }, condition: { try condition?($0) }, run: run) }
+    Action(name, .none(), weight: weight, when: condition.map { holds in { s, _ in try holds(s) } }) { s, _ in try run(&s) }
 }
 public func operation<S, K>(
     _ name: String, _ k: Gen<K>, weight: Int = 1, when condition: ((S, K) throws -> Bool)? = nil,
     _ run: @escaping (inout S, K) throws -> Void
-) -> Action<S> {
-    Action(name: name, weight: weight) { source in
-        let k = try k.run(&source)
-        return Move(description: { "\(name)(\(describe(k)))" }, condition: { try condition?($0, k) }) { try run(&$0, k) }
-    }
-}
+) -> Action<S> { Action(name, .generated(k), weight: weight, when: condition, run) }
 public func operation<S, K, V>(
     _ name: String, _ k: Gen<K>, _ v: Gen<V>, weight: Int = 1, when condition: ((S, K, V) throws -> Bool)? = nil,
     _ run: @escaping (inout S, K, V) throws -> Void
 ) -> Action<S> {
-    Action(name: name, weight: weight) { source in
-        let (k, v) = (try k.run(&source), try v.run(&source))
-        return Move(description: { "\(name)(\(describe(k, v)))" }, condition: { try condition?($0, k, v) }) {
-            try run(&$0, k, v)
-        }
+    Action(name, .generated(k, v), weight: weight, when: condition.map { holds in { try holds($0, $1.0, $1.1) } }) {
+        try run(&$0, $1.0, $1.1)
+    }
+}
+public func operation<S, C: Sequence>(
+    _ name: String, from candidates: @escaping (S) throws -> C, weight: Int = 1,
+    when condition: ((S, C.Element) throws -> Bool)? = nil, _ run: @escaping (inout S, C.Element) throws -> Void
+) -> Action<S> { Action(name, .picked(candidates), weight: weight, when: condition, run) }
+public func operation<S, C: Sequence, V>(
+    _ name: String, from candidates: @escaping (S) throws -> C, _ v: Gen<V>, weight: Int = 1,
+    when condition: ((S, C.Element, V) throws -> Bool)? = nil, _ run: @escaping (inout S, C.Element, V) throws -> Void
+) -> Action<S> {
+    Action(name, .picked(candidates, v), weight: weight, when: condition.map { holds in { try holds($0, $1.0, $1.1) } }) {
+        try run(&$0, $1.0, $1.1)
     }
 }

@@ -35,7 +35,7 @@ package struct Report: CustomStringConvertible {
         case threw(any Error)
         /// The verdict would pass, but part of the formula was never exercised.
         case vacuous
-        /// The verdict would pass, but the condition of these operations never held.
+        /// The verdict would pass, but these requirements of operations were never met.
         case neverEnabled([String])
         case gaveUp
         /// An exhaustive check needed too many cases. It covered every one with
@@ -66,7 +66,7 @@ package struct Report: CustomStringConvertible {
         case .settled(.refuted): "refuted"
         case .threw(let error): "threw \(error)"
         case .vacuous: "vacuous: the left side of a ==> never held, or a forAll never had an element"
-        case .neverEnabled(let names): "vacuous: the condition of \(names.joined(separator: ", ")) never held"
+        case .neverEnabled(let names): "vacuous: \(names.joined(separator: "; "))"
         case .gaveUp: "gave up: too many samples were discarded"
         case .cutShort(nil): "incomplete: stopped before every case was tried"
         case .cutShort(let length?):
