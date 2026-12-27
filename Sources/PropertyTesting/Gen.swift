@@ -35,8 +35,10 @@ public struct Gen<T>: Sendable {
             // One choice before each optional element, not the length up front:
             // removing an element then removes one block of the recording.
             while result.count < count.upperBound {
+                let start = source.recording.count
                 if result.count >= count.lowerBound, try !source.chooseToContinue(after: result.count, outOf: 10) { break }
                 result.append(try element.run(&source))
+                source.markElement(from: start)
             }
             return result
         }

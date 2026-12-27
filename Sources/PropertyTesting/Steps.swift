@@ -2,8 +2,20 @@
 /// Collects the elements in the braces of `equivalent` and `runs`.
 @resultBuilder
 public enum Steps<Step> {
-    public static func buildExpression(_ step: Step) -> Step { step }
-    public static func buildBlock(_ steps: Step...) -> [Step] { steps }
+    public static func buildExpression(_ step: Step) -> [Step] { [step] }
+    public static func buildBlock(_ steps: [Step]...) -> [Step] { steps.flatMap { $0 } }
+    public static func buildOptional(_ steps: [Step]?) -> [Step] { steps ?? [] }
+    public static func buildEither(first steps: [Step]) -> [Step] { steps }
+    public static func buildEither(second steps: [Step]) -> [Step] { steps }
+    public static func buildArray(_ steps: [[Step]]) -> [Step] { steps.flatMap { $0 } }
+    public static func buildLimitedAvailability(_ steps: [Step]) -> [Step] { steps }
+}
+
+/// The braces of `equivalent` or `runs` gave no operation, for example since the
+/// condition of an `if` was false.
+package struct NothingToDo: Error, CustomStringConvertible {
+    package init() {}
+    package var description: String { "NothingToDo: there is no operation to run" }
 }
 
 /// A sequence of random length, with a choice before each element so that
@@ -11,8 +23,10 @@ public enum Steps<Step> {
 package func drawSequence<T>(upTo limit: Int, from source: inout Source, _ draw: (inout Source) throws -> T) throws -> [T] {
     var result: [T] = []
     while result.count < limit {
+        let start = source.recording.count
         guard try source.chooseToContinue(after: result.count, outOf: 20) else { return result }
         result.append(try draw(&source))
+        source.markElement(from: start)
     }
     source.markIncomplete()
     return result

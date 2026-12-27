@@ -32,6 +32,19 @@ struct SortedMap {
         }))
 }
 
+@Test func sortedMapBehavesLikeDictionaryWhenItGrows() throws {
+    try check(equivalent(SortedMap(), [Int: Int](),
+        afterAnySequenceOf: {
+            operation("insert", keys, .int, weight: 5) { $0[$1] = $2 } and: { $0[$1] = $2 }
+            operation("delete", keys) { $0[$1] = nil } and: { $0[$1] = nil }
+        },
+        observing: {
+            for key in 0...9 {
+                query("lookup \(key)") { $0[key] } and: { $0[key] }
+            }
+        }))
+}
+
 protocol IntMap {
     subscript(key: Int) -> Int? { get set }
     var count: Int { get }

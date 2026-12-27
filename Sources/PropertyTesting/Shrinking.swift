@@ -1,11 +1,17 @@
-/// The shrinking order: shorter recordings first, then lexicographically smaller.
-/// It is well-founded, so a chain of strictly smaller recordings is finite.
+/// Shorter recordings first, then lexicographically smaller.
 func isSimpler(_ a: [UInt64], than b: [UInt64]) -> Bool {
     a.count != b.count ? a.count < b.count : a.lexicographicallyPrecedes(b)
 }
 
-struct ShrunkRecording {
-    var recording: [UInt64]
+/// The shrinking order: fewer steps and array elements first, then the simpler
+/// recording. It is well-founded, so a chain of strictly simpler cases is finite.
+func isSimpler(_ a: Source, than b: Source) -> Bool {
+    a.elements.count != b.elements.count ? a.elements.count < b.elements.count : isSimpler(a.recording, than: b.recording)
+}
+
+struct Shrunk {
+    var source: Source
+    var recording: [UInt64] { source.recording }
     var runs = 0
     var ranOutOfBudget = false
 }
@@ -35,23 +41,45 @@ private func lowerings(of value: UInt64) -> [UInt64] {
     return result.sorted()
 }
 
+/// Elements to try in the place of others: of every kind in the recording, with
+/// arguments of 0 and 1. The kind is taken to be the first choice of an element, after
+/// the one that says that there is an element.
+private func simpleElements(like source: Source) -> [[UInt64]] {
+    var kinds: Set<[UInt64]> = []
+    var result: Set<[UInt64]> = []
+    for element in source.elements where kinds.count < 32 {
+        let choices = Array(source.recording[element])
+        let arguments = max(choices.count - 2, 0)
+        guard kinds.insert(choices.prefix(2) + [UInt64(arguments)]).inserted else { continue }
+        // Up to the last three arguments vary.
+        for bits in 0..<(1 << min(arguments, 3)) {
+            var simple = choices.prefix(2) + Array(repeating: 0, count: arguments)
+            for index in 0..<min(arguments, 3) { simple[simple.count - 1 - index] = UInt64(bits >> index & 1) }
+            result.insert(Array(simple))
+        }
+    }
+    return result.sorted { isSimpler($0, than: $1) }
+}
+
 /// Simplifies a failing recording until no pass improves it.
 ///
 /// `failing` replays a candidate, and returns the choices actually made if that
 /// fails, or nil if not. Those can differ from the candidate, so they are what
 /// must be strictly simpler than the best so far. The result is a local minimum.
-func shrink(_ start: [UInt64], budget: Int, failing: ([UInt64]) -> [UInt64]?) -> ShrunkRecording {
-    var best = ShrunkRecording(recording: start)
+func shrink(_ start: Source, budget: Int, failing: ([UInt64]) -> Source?) -> Shrunk {
+    var best = Shrunk(source: start)
+    let simpleElements = simpleElements(like: start)
 
-    func attempt(_ candidate: [UInt64]) -> Bool {
-        guard isSimpler(candidate, than: best.recording) else { return false }
+    /// `hasFewerElements` is for a candidate that can be simpler although it is longer.
+    func attempt(_ candidate: [UInt64], hasFewerElements: Bool = false) -> Bool {
+        guard hasFewerElements || isSimpler(candidate, than: best.recording) else { return false }
         guard best.runs < budget else {
             best.ranOutOfBudget = true
             return false
         }
         best.runs += 1
-        guard let actual = failing(candidate), isSimpler(actual, than: best.recording) else { return false }
-        best.recording = actual
+        guard let actual = failing(candidate), isSimpler(actual, than: best.source) else { return false }
+        best.source = actual
         return true
     }
 
@@ -209,9 +237,44 @@ func shrink(_ start: [UInt64], budget: Int, failing: ([UInt64]) -> [UInt64]?) ->
         return false
     }
 
+    /// Two elements that do not overlap, in order. The last ones come first.
+    func pairsOfElements() -> [(Range<Int>, Range<Int>)] {
+        let elements = best.source.elements.sorted { ($0.lowerBound, $0.upperBound) > ($1.lowerBound, $1.upperBound) }
+        return elements.indices.flatMap { index in
+            elements[(index + 1)...].filter { $0.upperBound <= elements[index].lowerBound }.map { ($0, elements[index]) }
+        }
+    }
+
+    /// Removes two elements that need not be neighbours, such as a lock and its unlock.
+    func deleteTwoElements() -> Bool {
+        for (first, second) in pairsOfElements() {
+            var candidate = best.recording
+            candidate.removeSubrange(second)
+            candidate.removeSubrange(first)
+            if attempt(candidate) { return true }
+        }
+        return false
+    }
+
+    /// Puts one simple element in the place of two, when no part of the sequence is
+    /// too much, but another sequence does the same in fewer steps.
+    func replaceTwoElements() -> Bool {
+        for (first, second) in pairsOfElements() {
+            for element in simpleElements {
+                for kept in [second, first] {
+                    var candidate = best.recording
+                    candidate.replaceSubrange(second, with: kept == second ? element : [])
+                    candidate.replaceSubrange(first, with: kept == first ? element : [])
+                    if attempt(candidate, hasFewerElements: true) { return true }
+                }
+            }
+        }
+        return false
+    }
+
     while !best.ranOutOfBudget,
         deleteBlocks() || lowerValues() || lowerTogether() || lowerAndDelete() || moveAmounts() || reorder()
-            || lowerSomeEqual() || deleteAndRaise()
+            || lowerSomeEqual() || deleteAndRaise() || deleteTwoElements() || replaceTwoElements()
     {}
     return best
 }

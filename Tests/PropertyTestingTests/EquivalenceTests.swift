@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import PropertyTesting
@@ -117,7 +118,7 @@ private func bagsAgree(_ bug: ArrayBag.Bug) -> Property {
         #expect(examine(agree(.sharesStorage), seed: 1).evidence.first == "∀ fails for snapshot; insert(0)")
     }
 
-    /// The second operand is the snapshot, and shares storage with the first.
+    /// The second operand is a snapshot, and shares storage with the first.
     @Test func combinations() {
         func agree(_ union: @escaping (inout ArrayBag, ArrayBag) -> Void) -> Property {
             equivalent(ArrayBag(), SetBag(),
@@ -131,7 +132,134 @@ private func bagsAgree(_ bug: ArrayBag.Bug) -> Property {
         }
         #expect(examine(agree { bag, other in for x in other.storage.items { _ = bag.insert(x) } }, seed: 1).passes)
         #expect(examine(agree { _, _ in }, seed: 1).evidence.first
-            == "∀ fails for snapshot; insert(0); swap; union(snapshot)")
+            == "∀ fails for snapshot; insert(0); swap(snapshot 1); union(snapshot 1)")
+    }
+
+    /// The bug needs three versions at once: one that is united with two others, which
+    /// have equally many elements but not the same ones.
+    @Test func combinationsReachEverySnapshot() {
+        struct CachingSet {
+            var items: Set<Int> = []
+            var lastCount: Int?
+            mutating func formUnion(_ other: CachingSet) {
+                if lastCount == other.items.count { return }
+                lastCount = other.items.count
+                items.formUnion(other.items)
+            }
+        }
+        let property = equivalent(CachingSet(), Set<Int>(),
+            afterAnySequenceOf: {
+                operation("insert", items) { $0.items.insert($1) } and: { $0.insert($1) }
+                combination("union") { $0.formUnion($1) } and: { $0.formUnion($1) }
+            },
+            observing: {
+                query("items") { $0.items } and: { $0 }
+            })
+        for seed in 0..<5 {
+            let report = examine(property, seed: UInt64(seed), cases: 10_000)
+            #expect(report.headline == "refuted")
+            #expect((report.evidence.first ?? "").components(separatedBy: "union(").count == 3, "\(report)")
+        }
+    }
+
+    /// The latest snapshot is the simplest choice, and the numbers are those that a
+    /// difference in a snapshot is reported with.
+    @Test func snapshotsAreNumbered() {
+        let property = equivalent(0, 0,
+            afterAnySequenceOf: {
+                operation("add") { $0 += 1 } and: { $0 += 1 }
+                combination("sum") { $0 += $1 } and: { $0 += $1 }
+            },
+            observing: {
+                query("value") { $0 } and: { $0 == 5 ? 0 : $0 }
+            })
+        // add, snapshot, add, snapshot, add, then a sum with the latest or the one before.
+        let start: [UInt64] = [1, 0, 1, 2, 1, 0, 1, 2, 1, 0]
+        #expect(examine(property, replaying: start + [1, 1, 0, 0]).evidence.prefix(2)
+            == ["∀ fails for add(); snapshot; add(); snapshot; add(); sum(snapshot 2)", "  value differs"])
+        // The sum is 4, and is then exchanged with the 1 in snapshot 1.
+        #expect(examine(property, replaying: start + [1, 1, 1, 1, 3, 1, 1, 0, 1, 0, 1, 0, 1, 0]).evidence.first
+            == "∀ fails for add(); snapshot; add(); snapshot; add(); sum(snapshot 1); swap(snapshot 1); add(); add(); add(); add()")
+    }
+
+    @Test func conditionsAndLoopsInTheBlocks() {
+        func agree(_ names: [String], wrong: String, extra: Bool, both: Bool = false) -> Property {
+            equivalent(0, 0,
+                afterAnySequenceOf: {
+                    for name in names {
+                        operation(name) { $0 += name == wrong ? 2 : 1 } and: { $0 += 1 }
+                    }
+                    if extra {
+                        operation("extra") { $0 += wrong == "extra" ? 2 : 1 } and: { $0 += 1 }
+                    }
+                    if both {
+                        operation("first") { $0 += 1 } and: { $0 += 1 }
+                    } else {
+                        operation("second") { $0 += wrong == "second" ? 2 : 1 } and: { $0 += 1 }
+                    }
+                },
+                observing: {
+                    if extra { invariant("positive") { $0 >= 0 } }
+                    for divisor in 2...3 {
+                        query("mod \(divisor)") { $0 % divisor } and: { $0 % divisor }
+                    }
+                })
+        }
+        func steps(_ property: Property) -> String? { examine(property, seed: 1).evidence.first }
+        #expect(steps(agree(["a", "b"], wrong: "b", extra: false)) == "∀ fails for b()")
+        #expect(steps(agree(["a", "b"], wrong: "extra", extra: true)) == "∀ fails for extra()")
+        #expect(steps(agree([], wrong: "second", extra: false)) == "∀ fails for second()")
+        #expect(examine(agree(["a"], wrong: "extra", extra: false), seed: 1).passes)
+        #expect(examine(agree(["a"], wrong: "second", extra: false, both: true), seed: 1).passes)
+    }
+
+    /// Blocks that end up empty must not pass.
+    @Test func noOperationsFail() {
+        let property = equivalent(0, 1,
+            afterAnySequenceOf: {
+                for name in [String]() { operation(name) { $0 += 1 } and: { $0 += 1 } }
+            },
+            observing: {
+                query("value") { $0 } and: { $0 }
+            })
+        for claim in [property, ¬property] {
+            #expect(examine(claim, seed: 1).headline.hasPrefix("threw NothingToDo"))
+            #expect(examine(claim, exhaustively: Bound(length: 3, values: 1)).headline.hasPrefix("threw NothingToDo"))
+        }
+        let observesNothing = equivalent(0, 0,
+            afterAnySequenceOf: {
+                operation("add") { $0 += 1 } and: { $0 += 1 }
+            },
+            observing: {
+                if Bool(false) { query("value") { $0 } and: { $0 } }
+            })
+        #expect(examine(observesNothing, seed: 1).headline.hasPrefix("threw NothingToCompare"))
+    }
+
+    /// Weights change how often a step is drawn, but not which sequences there are.
+    @Test func weights() {
+        final class Tally { var counts: [String: Int] = [:] }
+        func property(_ tally: Tally, weight: Int) -> Property {
+            equivalent(0, 0,
+                afterAnySequenceOf: {
+                    operation("common", weight: weight) { _ in tally.counts["common", default: 0] += 1 } and: { _ in }
+                    operation("rare") { _ in tally.counts["rare", default: 0] += 1 } and: { _ in }
+                },
+                observing: {
+                    query("value") { $0 } and: { $0 }
+                })
+        }
+        let random = Tally()
+        #expect(examine(property(random, weight: 5), seed: 1).passes)
+        let ratio = Double(random.counts["common"]!) / Double(random.counts["rare"]!)
+        #expect(4.5 < ratio && ratio < 5.5, "\(ratio)")
+
+        let (weighted, plain) = (Tally(), Tally())
+        let bound = Bound(length: 3, values: 1)
+        let cases = [examine(property(weighted, weight: 5), exhaustively: bound), examine(property(plain, weight: 1), exhaustively: bound)]
+        #expect(cases[0].cases == cases[1].cases)
+        #expect(weighted.counts == plain.counts)
+        #expect(weighted.counts["common"] == weighted.counts["rare"])
     }
 
     /// Without anything to compare, any two models would pass.
@@ -158,7 +286,7 @@ private func bagsAgree(_ bug: ArrayBag.Bug) -> Property {
                 combination("sum") { $0 += $1; return $0 } and: { $0 -= $1; return $0 }
             },
             observing: {})
-        #expect(examine(combined, seed: 1).evidence.first == "∀ fails for sum(snapshot)")
+        #expect(examine(combined, seed: 1).evidence.first == "∀ fails for sum(itself)")
     }
 
     /// The current value is compared with itself and with every snapshot.

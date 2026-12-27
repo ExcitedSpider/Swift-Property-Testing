@@ -109,7 +109,7 @@ section.band+section.kind{border-top:1px solid var(--line)}
 <pre data-check="code"><code>@Test func queueBehavesLikeArrayOnEveryShortSequence() throws {
     try check(behavesLikeArray, exhaustively: Bound(length: 7, values: 2))
 }</code></pre>
-<pre class="report" data-check="report"><code>  every case up to length 7 with 2 values, 96219 cases, 0 discards
+<pre class="report" data-check="report"><code>  every case up to length 7 with 2 values, 112465 cases, 0 discards
   no simpler case within these limits fails</code></pre>
   <p>This tries up to seven steps, appending only 0 and −1. For the lost element, the report now ends by saying that nothing simpler fails. With a limit of 6 the check passes, because this bug needs seven calls. A pass covers everything within the limit and nothing beyond it, and the number of cases grows fast.</p>
 </div></section>
@@ -272,7 +272,7 @@ let rows = Gen.array(of: text, count: 1...5)</code></pre>
   <h2>Write your first property</h2>
   <div class="two">
     <div><p>Add the package, and the product to your test target:</p>
-<pre data-check="none"><code>.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.1.0")
+<pre data-check="none"><code>.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.2.0")
 
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")</code></pre>
     <p>Rules about time are in a second product, <code>PropertyTemporal</code>.</p></div>

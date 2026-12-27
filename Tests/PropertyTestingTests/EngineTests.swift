@@ -304,25 +304,72 @@ extension Report {
         #expect(shrunk(property, seed: seed) == "∀ 2 /   ∀ [0, 0, 0]")
     }
 
+    /// A source that made these choices.
+    private func source(of choices: [UInt64]) -> Source {
+        var source = Source(replaying: choices)
+        for _ in choices { _ = try! source.choose(upTo: .max) }
+        return source
+    }
+
     @Test func everyAcceptedStepIsStrictlySimpler() {
         var last: [UInt64] = (0..<40).map { $0 * 31 }
         let start = last
-        let result = shrink(start, budget: 100_000) { candidate in
+        let result = shrink(source(of: start), budget: 100_000) { candidate in
             guard candidate.reduce(0, +) >= 500 else { return nil }
             #expect(isSimpler(candidate, than: last))
             last = candidate
-            return candidate
+            return source(of: candidate)
         }
         #expect(result.recording == [500])
         #expect(!result.ranOutOfBudget)
+    }
+
+    /// Two toggles can go, but neither can alone, and they are not neighbours.
+    @Test func superfluousPairsAreRemoved() throws {
+        let steps = Gen.array(of: Gen<String> { source in
+            switch try source.choose(upTo: 4) {
+            case 0: "toggle"
+            case 2: "work \(try source.choose(upTo: 2))"
+            case 4: "end"
+            default: "other"
+            }
+        })
+        /// The steps, if they are only toggles and work 2, with one end, and balanced.
+        func failing(_ choices: [UInt64]) -> Source? {
+            var source = Source(replaying: choices)
+            guard let found = try? steps.run(&source), found.last == "end", found.contains("work 2") else { return nil }
+            let toggles = found.filter { $0 == "toggle" }.count
+            let work = found.filter { $0 == "work 2" }.count
+            return toggles % 2 == 0 && toggles + work + 1 == found.count ? source : nil
+        }
+        let start = try #require(failing([1, 0, 1, 2, 2, 1, 0, 1, 4, 0]))
+        #expect(shrink(start, budget: 10_000, failing: failing).recording == [1, 2, 2, 1, 4, 0])
+    }
+
+    /// No part of [1], [2] fails, but one other step does. Its recording is longer.
+    /// It is modelled on a step of the first failing case, so there has to be one of
+    /// its kind, which seed 11 does not have.
+    @Test(arguments: Array(0..<11) + Array(12..<20))
+    func twoElementsAreReplacedByOne(seed: Int) {
+        let steps = Gen<[Int]> { source in
+            switch try source.choose(upTo: 2) {
+            case 0: [1]
+            case 1: [2]
+            default: [3, Int(try source.choose(upTo: 1)), Int(try source.choose(upTo: 1)), Int(try source.choose(upTo: 1))]
+            }
+        }
+        let property = forAll(.array(of: steps)) { steps in
+            !(steps.contains([3, 1, 1, 1]) || steps.contains([1]) && steps.contains([2]))
+        }
+        #expect(examine(property, seed: UInt64(seed)).evidence.first == "∀ fails for [[3, 1, 1, 1]]")
     }
 
     /// Neither a flaky property nor a generator that asks for more may loop forever.
     @Test(arguments: 0..<20)
     func shrinkingTerminates(seed: Int) {
         var rng = SeededRNG(seed: UInt64(seed))
-        let result = shrink((0..<20).map { $0 * 31 }, budget: 1_000_000) { candidate in
-            rng.below(3) == 0 ? candidate + Array(repeating: 9, count: rng.below(3)) : nil
+        let result = shrink(source(of: (0..<20).map { $0 * 31 }), budget: 1_000_000) { candidate in
+            rng.below(3) == 0 ? source(of: candidate + Array(repeating: 9, count: rng.below(3))) : nil
         }
         #expect(!result.ranOutOfBudget)
     }
@@ -391,7 +438,7 @@ extension Report {
                 ≡ left:  [1, 0]
                   right: [0, 1]
               seed 3, 1 cases, 0 discards
-              shrunk from 17 to 5 choices in 164 runs
+              shrunk from 17 to 5 choices in 177 runs
               replaying: [1, 1, 1, 0, 0]
             """)
     }
