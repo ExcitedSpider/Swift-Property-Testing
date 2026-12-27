@@ -350,3 +350,7 @@ its line and goes on.
 | `Sources/PropertyExpectations` | `expect`, the only part that imports Testing. |
 | `Examples/Properties`, `Examples/Temporal` | The examples above, run as tests. |
 | `Examples/PatriciaTree`, `Examples/PatriciaTreeTests` | A larger example: a persistent Patricia tree against `Dictionary`, and ten planted bugs that the test must find. |
+
+## License
+
+[MIT](LICENSE)
