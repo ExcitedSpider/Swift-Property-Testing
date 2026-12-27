@@ -1,16 +1,21 @@
-/// Generates values of `T` from the choices of a `Source`. Throw `Discard` to
-/// reject a case. `run` must depend on nothing but its source, or replay breaks.
+/// Generates values of `T` from the choices of a ``Source``.
+///
+/// Throw ``Discard`` to reject a case. `run` must depend on nothing but its source, or replay breaks.
 ///
 /// Sendable, since Swift 6 rejects a shared constant that is not.
 public struct Gen<T>: Sendable {
+    /// Makes a value from the choices of a source.
     public let run: @Sendable (inout Source) throws -> T
 
+    /// A generator that draws its choices from a ``Source``.
     public init(_ run: @escaping @Sendable (inout Source) throws -> T) { self.run = run }
 
+    /// Applies a function to each generated value.
     public func map<U>(_ transform: @escaping @Sendable (T) throws -> U) -> Gen<U> {
         Gen<U> { try transform(run(&$0)) }
     }
 
+    /// Uses each generated value to choose the next generator.
     public func flatMap<U>(_ next: @escaping @Sendable (T) throws -> Gen<U>) -> Gen<U> {
         Gen<U> { try next(run(&$0)).run(&$0) }
     }

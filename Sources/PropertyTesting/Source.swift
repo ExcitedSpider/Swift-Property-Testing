@@ -4,6 +4,7 @@
 /// about the values that are not rejected. Reports count the rejected ones.
 /// Any other error is a failure.
 public struct Discard: Error {
+    /// The error that rejects a case.
     public init() {}
 }
 

@@ -12,12 +12,17 @@ public enum Verdict: Int, Comparable, CaseIterable, Sendable {
     /// True: there is a witness, or a finite domain was covered completely.
     case proved
 
+    /// Whether a check with this verdict succeeds.
     public var passes: Bool { self >= .notRefuted }
 
+    /// Whether `a` is closer to false.
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
+    /// The verdict on the negation.
     public static prefix func ! (a: Self) -> Self { Self(rawValue: 3 - a.rawValue)! }
+    /// The verdict on the conjunction: the lesser one.
     public static func && (a: Self, b: Self) -> Self { min(a, b) }
+    /// The verdict on the disjunction: the greater one.
     public static func || (a: Self, b: Self) -> Self { max(a, b) }
 
     /// The verdict of a universal claim, given those of the instances tried.

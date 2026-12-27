@@ -7,7 +7,8 @@ the two on a thousand random sequences of calls, or on [every short one](#every-
 shortest difference it finds.
 
 **[See the introduction](https://excitedspider.github.io/Swift-Property-Testing/)**, also if you have never used a
-property test. This page is the reference.
+property test. This page is the guide. The **[API reference](https://excitedspider.github.io/Swift-Property-Testing/api/documentation/)**
+lists every declaration.
 
 ## An example
 
@@ -509,7 +510,7 @@ every step, checks old copies without extra code, can try [every case up to a bo
 | `Sources/PropertyTesting` | The library. Read `Symbols`, `Verdict` and `Evaluator` first. |
 | `Sources/PropertyTemporal` | Temporal logic: `□ ◇ ○ ⊨`, `until`, `atom` and `runs`. |
 | `Sources/PropertyExpectations` | `expect`, the only part that imports Testing. |
-| `docs` | The website. |
+| `docs` | The website. `scripts/build-api-reference.sh` adds the API reference, which is built from the comments in `Sources`. |
 | `Examples/Site`, `Examples/RingQueue`, `Examples/RingQueueTests` | The examples on the website, and a test that it shows what they really do. |
 | `Examples/Properties`, `Examples/Temporal` | The examples above, run as tests. |
 | `Examples/PatriciaTree`, `Examples/PatriciaTreeTests` | A larger example: a persistent Patricia tree against `Dictionary`, and ten planted bugs that the test must find. |

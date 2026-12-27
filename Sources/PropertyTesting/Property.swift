@@ -1,5 +1,6 @@
 /// Something with a truth value: a `Bool` or a `Property`.
 public protocol Proposition {
+    /// This claim as a formula.
     var asProperty: Property { get }
 }
 
@@ -125,6 +126,7 @@ public func forAll<A>(_ a: Gen<A>, _ body: @escaping (A) throws -> some Proposit
     })
 }
 
+/// For all values of several generators, sampled together.
 public func forAll<A, B>(
     _ a: Gen<A>, _ b: Gen<B>, _ body: @escaping (A, B) throws -> some Proposition
 ) -> Property {
@@ -134,6 +136,7 @@ public func forAll<A, B>(
     })
 }
 
+/// For all values of several generators, sampled together.
 public func forAll<A, B, C>(
     _ a: Gen<A>, _ b: Gen<B>, _ c: Gen<C>, _ body: @escaping (A, B, C) throws -> some Proposition
 ) -> Property {
@@ -143,6 +146,7 @@ public func forAll<A, B, C>(
     })
 }
 
+/// For all values of several generators, sampled together.
 public func forAll<A, B, C, D>(
     _ a: Gen<A>, _ b: Gen<B>, _ c: Gen<C>, _ d: Gen<D>,
     _ body: @escaping (A, B, C, D) throws -> some Proposition
@@ -180,24 +184,31 @@ precedencegroup ImplicationPrecedence {
 }
 infix operator ==> : ImplicationPrecedence
 
-/// `p ==> q`. `q` is not evaluated when `p` is refuted, so it may rely on `p`.
+/// p implies q.
+///
+/// `q` is not evaluated when `p` is refuted, so it may rely on `p`.
 /// A sampled case where `p` is refuted counts as discarded, unless it is a
 /// counterexample to the whole claim, as it is for `!(p ==> q)`.
 public func ==> (p: some Proposition, q: @escaping @autoclosure () throws -> some Proposition) -> Property {
     Property(.implies(p.asProperty.formula) { try q().asProperty.formula })
 }
 
+/// Not p.
 public prefix func ! (p: Property) -> Property { Property(.not(p.formula)) }
 
+/// p and q. `q` is not evaluated when `p` is refuted.
 public func && (p: Property, q: @escaping @autoclosure () throws -> some Proposition) -> Property {
     Property(.and(p.formula) { try q().asProperty.formula })
 }
+/// p and q. `q` is not evaluated when `p` is refuted.
 public func && (p: Bool, q: @escaping @autoclosure () throws -> Property) -> Property {
     Property(.and(p.asProperty.formula) { try q().formula })
 }
+/// p or q. `q` is not evaluated when `p` is proved.
 public func || (p: Property, q: @escaping @autoclosure () throws -> some Proposition) -> Property {
     Property(.or(p.formula) { try q().asProperty.formula })
 }
+/// p or q. `q` is not evaluated when `p` is proved.
 public func || (p: Bool, q: @escaping @autoclosure () throws -> Property) -> Property {
     Property(.or(p.asProperty.formula) { try q().formula })
 }

@@ -1,5 +1,23 @@
 /// Something that changes two models in the same way. Build it with `operation` or
 /// `combination`.
+///
+/// Every `operation` takes some of these:
+///
+/// - `when`: a condition on the state of the second model, the trusted one, and on the
+///   arguments. A step where it does not hold is skipped.
+/// - `weight`: how often the step is drawn, relative to the others. The default is 1.
+/// - `from`: gives values for the first argument, from the state of the trusted model just
+///   before the step, such as the keys that are there. They are sorted; if they cannot be,
+///   give an array in an order that is always the same. If there are none, the step is skipped.
+/// - `ensuring`: a rule that the result of the first model must satisfy. The result is then
+///   not compared with anything. The rule gets the states of the trusted model before and
+///   after the step, and the result.
+///
+/// A `combination` is an operation on two values of each model, such as a merge. The second
+/// is any of the snapshots, or a copy of the current value if there is none, so the two often
+/// share storage. Since the current value can be swapped with any snapshot, two old versions
+/// can meet too. Generated arguments come after the second value. It takes `weight` and
+/// `ensuring`, whose rule also gets the trusted model of the second value.
 public struct Step<A, B> {
     struct Paired {
         /// Called only for a report, since describing every step would be slow.
