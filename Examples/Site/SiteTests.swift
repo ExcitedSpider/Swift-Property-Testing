@@ -41,27 +41,34 @@ private func report(_ check: (UInt64) throws -> Void) throws -> String {
     return ""
 }
 
-private func queueBehavesLikeArray(planting bug: RingQueue.Bug) -> (UInt64) throws -> Void {
-    { seed in
-        try check(equivalent(RingQueue(planting: bug), [Int](),
-            afterAnySequenceOf: {
-                operation("append", .int) { $0.append($1) } and: { $0.append($1) }
-                operation("popFirst") { $0.popFirst() } and: { $0.isEmpty ? nil : $0.removeFirst() }
-            },
-            observing: {
-                query("elements") { $0.elements } and: { $0 }
-            }), seed: seed)
-    }
+/// The property in RingQueueTests, for a queue with a bug.
+private func behavesLikeArray(planting bug: RingQueue.Bug) -> Property {
+    equivalent(RingQueue(planting: bug), [Int](),
+        afterAnySequenceOf: {
+            operation("append", .int) { $0.append($1) } and: { $0.append($1) }
+            operation("popFirst") { $0.popFirst() } and: { $0.isEmpty ? nil : $0.removeFirst() }
+        },
+        observing: {
+            query("elements") { $0.elements } and: { $0 }
+        })
 }
 
-private func reports() throws -> [String] {
+private func websiteReports() throws -> [String] {
     try [
+        report { try check(behavesLikeArray(planting: .growsWithoutUnwrapping), seed: $0) },
+        report { try check(behavesLikeArray(planting: .popsFromSharedStorage), seed: $0) },
+        report { _ in
+            try check(behavesLikeArray(planting: .growsWithoutUnwrapping), exhaustively: Bound(length: 7, values: 2))
+        },
         report(FirstCSV().readsBackWhatItWrote),
         report(SoftTheme().everyBackgroundHasAReadableTextColor),
         report(FirstSearch().settlesOnWhatWasTyped),
-        report(queueBehavesLikeArray(planting: .growsWithoutUnwrapping)),
-        report(queueBehavesLikeArray(planting: .popsFromSharedStorage)),
     ]
+}
+
+/// The bug needs seven calls, as the website says.
+@Test func sixCallsAreTooFewForTheLostElement() throws {
+    try check(behavesLikeArray(planting: .growsWithoutUnwrapping), exhaustively: Bound(length: 6, values: 2))
 }
 
 /// The code blocks of the website, each with its `data-check` attribute.
@@ -85,7 +92,7 @@ private func blocks(ofReadme readme: String, in language: String) -> [String] {
 
 @Test func websiteShowsRealCodeAndReports() throws {
     let blocks = try blocks(ofPage: read("docs/index.html"))
-    let (sources, reports) = (try sources(), try reports())
+    let (sources, reports) = (try sources(), try websiteReports())
     #expect(blocks.filter { $0.kind == "report" }.count == reports.count)
     for (kind, text) in blocks where kind != "none" {
         let origin = kind == "code" ? sources : reports
@@ -95,12 +102,13 @@ private func blocks(ofReadme readme: String, in language: String) -> [String] {
 
 @Test func readmeShowsRealCodeAndReports() throws {
     let readme = try read("README.md")
-    let (sources, reports) = (try sources(), try reports())
+    let sources = try sources()
     // The others are fragments, such as a line for Package.swift.
     let tests = blocks(ofReadme: readme, in: "swift").filter { $0.contains("@Test func") }
     #expect(!tests.isEmpty)
     for text in tests { #expect(sources.contains { contains($0, text) }, "not in any example:\n\(text)") }
+    let real = try report { try check(behavesLikeArray(planting: .growsWithoutUnwrapping), seed: $0) }
     let shown = blocks(ofReadme: readme, in: "text")
     #expect(!shown.isEmpty)
-    for text in shown { #expect(reports.contains { contains($0, text) }, "not a real report:\n\(text)") }
+    for text in shown { #expect(contains(real, text), "not a real report:\n\(text)") }
 }

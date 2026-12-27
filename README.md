@@ -1,42 +1,52 @@
 # swift-property-testing
 
-**Test the rule, not just a few examples.**
+**Check that your type behaves exactly like one you trust.**
 
-A unit test checks an input you thought of. A property test states a rule, and the library tries it on a thousand inputs
-you didn't think of. When the rule breaks, you get the smallest input it found that breaks it.
+Your queue should behave like an `Array`, and so should every old copy of it. Say so in one test. The library compares
+the two on a thousand random sequences of calls, or on [every short one](#every-case-up-to-a-bound), and shows you the
+shortest difference it finds.
 
-**[See the introduction](https://excitedspider.github.io/Swift-Property-Testing/)** for how the two compare, with
-everyday examples. This page is the reference.
+**[See the introduction](https://excitedspider.github.io/Swift-Property-Testing/)**, also if you have never used a
+property test. This page is the reference.
 
 ## An example
 
-`csvLine` writes a line of CSV. Its unit tests pass, with plain fields and with a comma in a field. This property says that every row
-reads back unchanged:
-
 ```swift
-@Test func readsBackWhatItWrote() throws {
-    try check(forAll(rows) { row in
-        equal(parseCSV(csvLine(row)), row)
-    })
+var behavesLikeArray: Property {
+    equivalent(RingQueue(), [Int](),
+        afterAnySequenceOf: {
+            operation("append", .int) { $0.append($1) } and: { $0.append($1) }
+            operation("popFirst") { $0.popFirst() } and: { $0.isEmpty ? nil : $0.removeFirst() }
+        },
+        observing: {
+            query("elements") { $0.elements } and: { $0 }
+        })
+}
+
+@Test func queueBehavesLikeArray() throws {
+    try check(behavesLikeArray)
 }
 ```
 
-It fails for a row whose only field is a quote mark, because `csvLine` forgot to escape quotes:
+With a bug planted in how [the queue](Examples/RingQueue/RingQueue.swift) grows, its four unit tests still pass. This
+test fails, and the seven calls show why: the buffer is full, wraps around, and then grows without moving the wrapped
+elements.
 
 ```text
 refuted
-  ∀ fails for ["\""]
-    ≡ left:  [""]
-      right: ["\""]
+  ∀ fails for append(0); append(0); append(0); append(0); popFirst(); append(-1); append(0)
+    elements differs
+      left:  [0, 0, 0, 0, 0]
+      right: [0, 0, 0, -1, 0]
 ```
 
 You can state three kinds of rule:
 
 | Rules about | For example |
 | --- | --- |
+| [two types that behave the same](#equivalence) | **No sequence of calls** tells your queue apart from an `Array`. |
 | [values](#formulas) | On **every** background, **there is** a text color that is readable. |
 | [what happens over time](#temporal-properties) | However the responses arrive, the search screen **eventually** shows the results for what was typed. |
-| [two types that behave the same](#equivalence) | **No sequence of calls** tells your queue apart from an `Array`. |
 
 It needs Swift 6 and has no third-party dependencies.
 
@@ -374,10 +384,12 @@ benchmarked them.
 | [swift-property-based](https://github.com/x-sheep/swift-property-based) | properties of single values in Swift Testing, on many platforms. Needs Swift 6.2 for full support. |
 | [SwiftCheck](https://github.com/typelift/SwiftCheck) | the long-established one, close to Haskell's QuickCheck. Its last release, 0.12.0, is from 2019. |
 | [PropertyTestingKit](https://github.com/doordash-oss/PropertyTestingKit) | coverage-guided fuzzing on macOS 26 or iOS 26. |
-| [SwiftQC](https://github.com/Aristide021/SwiftQC), [swift-test-kit](https://github.com/swift-developer-tools/swift-test-kit) | tests of stateful code as part of a larger toolkit. |
+| [swift-test-kit](https://github.com/swift-developer-tools/swift-test-kit) | a broad toolkit: async tests, statistics about the inputs, performance tests, detailed diffs, and stateful tests against a model. Needs Swift 6.3. |
+| [SwiftQC](https://github.com/Aristide021/SwiftQC) | tests of stateful and parallel code, with generators from swift-gen. |
 
-Choose this one to state all three kinds of rule in one notation, and to have copies checked for you. It also runs on
-Swift 6.0, has no dependencies, can try [every case up to a bound](#every-case-up-to-a-bound), and is small enough to read.
+Choose this one to check a data structure or a state machine closely. It compares a type with a simple model after
+every step, checks old copies without extra code, can try [every case up to a bound](#every-case-up-to-a-bound), and
+[says how far to trust a pass](#what-a-result-means). It runs on Swift 6.0 and has no dependencies.
 
 ## Layout
 
