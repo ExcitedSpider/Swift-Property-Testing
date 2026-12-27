@@ -1,86 +1,42 @@
 # swift-property-testing
 
-**Check that your data structure behaves exactly like a simple one you trust.**
+**Test the rule, not just a few examples.**
 
-Your queue should behave like an `Array`, and your sorted map like a `Dictionary`. Say so in one test. The library then tries
-long random mixes of calls on both, and if they ever disagree, it gives you a short list of calls that shows it.
+A unit test checks an input you thought of. A property test states a rule, and the library tries it on a thousand inputs
+you didn't think of. When the rule breaks, you get the smallest input it found that breaks it.
 
-Use it when the clever version is hard to trust by reading: code that you optimized, or code that an AI agent wrote.
+**[See the introduction](https://excitedspider.github.io/Swift-Property-Testing/)** for how the two compare, with
+everyday examples. This page is the reference.
 
-## A bug that ordinary tests miss
+## An example
 
-[`RingQueue`](Examples/RingQueue/RingQueue.swift) is a queue in a circular buffer that doubles when it is full. It has
-[four unit tests](Examples/RingQueueTests/RingQueueTests.swift): order is kept over 100 elements, the buffer wraps
-around, an empty queue returns `nil`, and copies are independent. We planted this bug in it:
+`csvLine` writes a line of CSV. Its unit tests pass, with plain fields and with a comma in a field. This property says that every row
+reads back unchanged:
 
 ```swift
-private func grow() {
-    storage.slots += Array(repeating: 0, count: storage.slots.count)
+@Test func readsBackWhatItWrote() throws {
+    try check(forAll(rows) { row in
+        equal(parseCSV(csvLine(row)), row)
+    })
 }
 ```
 
-All four tests still pass, and they run every line of the type. This test fails:
-
-```swift
-@Test func queueBehavesLikeArray() throws {
-    try check(equivalent(RingQueue(), [Int](),
-        afterAnySequenceOf: {
-            operation("append", .int) { $0.append($1) } and: { $0.append($1) }
-            operation("popFirst") { $0.popFirst() } and: { $0.isEmpty ? nil : $0.removeFirst() }
-        },
-        observing: {
-            query("elements") { $0.elements } and: { $0 }
-        }))
-}
-```
+It fails for a row whose only field is a quote mark, because `csvLine` forgot to escape quotes:
 
 ```text
 refuted
-  ∀ fails for append(0); append(0); append(0); append(0); popFirst(); append(-1); append(0)
-    elements differs
-      left:  [0, 0, 0, 0, 0]
-      right: [0, 0, 0, -1, 0]
-  seed 1, 20 cases, 0 discards
-  shrunk from 144 to 21 choices in 6764 runs
-  replaying: [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0]
+  ∀ fails for ["\""]
+    ≡ left:  [""]
+      right: ["\""]
 ```
 
-Those seven calls are the bug: fill the buffer, wrap around, then grow. The `-1` is lost, because growing did not move the
-wrapped elements. The unit tests grow and wrap, but never both at once.
+You can state three kinds of rule:
 
-**The same test finds a second bug, one that is special to Swift.** Let `popFirst` forget to copy its storage when
-another copy of the queue shares it. The four unit tests pass again, since they change a copy only with `append`. You do not have
-to think of that case, because the library takes copies by itself and checks that they stay as they were:
-
-```text
-  ∀ fails for append(0); snapshot; popFirst()
-    elements of snapshot 1 differs
-      left:  []
-      right: [0]
-```
-
-A test that passes is evidence, not a proof: it tried 1,000 random sequences, not all of them.
-
-## Where it helps
-
-| You have | Compare it with |
+| Rules about | For example |
 | --- | --- |
-| a queue, cache, tree or sorted map | an `Array` or `Dictionary` that does the same slowly |
-| a struct with copy-on-write | the same; copies are checked without extra code |
-| a function you made faster | the old version, or a simple one |
-| no simple version | a rule, such as "decoding what you encoded gives it back" |
-
-For a function, one line is enough:
-
-```swift
-@Test func mergeSortBehavesLikeSorted() throws {
-    try check(forAll(Gen.array(of: .int)) { xs in equal(mergeSort(xs), xs.sorted()) })
-}
-```
-
-It helps less with views, network calls and other code that has no simple version to compare with. It does not test `async`
-code. If the tested code crashes, the test process ends without a report ([more](#swift-pitfalls)).
-[Other libraries](#other-libraries) cover some of this.
+| [values](#formulas) | On **every** background, **there is** a text color that is readable. |
+| [what happens over time](#temporal-properties) | However the responses arrive, the search screen **eventually** shows the results for what was typed. |
+| [two types that behave the same](#equivalence) | **No sequence of calls** tells your queue apart from an `Array`. |
 
 It needs Swift 6 and has no third-party dependencies.
 
@@ -420,7 +376,7 @@ benchmarked them.
 | [PropertyTestingKit](https://github.com/doordash-oss/PropertyTestingKit) | coverage-guided fuzzing on macOS 26 or iOS 26. |
 | [SwiftQC](https://github.com/Aristide021/SwiftQC), [swift-test-kit](https://github.com/swift-developer-tools/swift-test-kit) | tests of stateful code as part of a larger toolkit. |
 
-Choose this one to compare a type with a simple model in one short test, with copies checked for you. It also runs on
+Choose this one to state all three kinds of rule in one notation, and to have copies checked for you. It also runs on
 Swift 6.0, has no dependencies, can try [every case up to a bound](#every-case-up-to-a-bound), and is small enough to read.
 
 ## Layout
@@ -430,8 +386,9 @@ Swift 6.0, has no dependencies, can try [every case up to a bound](#every-case-u
 | `Sources/PropertyTesting` | The library. Read `Symbols`, `Verdict` and `Evaluator` first. |
 | `Sources/PropertyTemporal` | Temporal logic: `□ ◇ ○ ⊨`, `until`, `atom` and `runs`. |
 | `Sources/PropertyExpectations` | `expect`, the only part that imports Testing. |
-| `Examples/RingQueue`, `Examples/RingQueueTests` | The queue at the top, its unit tests, and the two planted bugs. |
-| `Examples/Properties`, `Examples/Temporal` | The other examples above, run as tests. |
+| `docs` | The website. |
+| `Examples/Site`, `Examples/RingQueue`, `Examples/RingQueueTests` | The examples on the website, and a test that it shows what they really do. |
+| `Examples/Properties`, `Examples/Temporal` | The examples above, run as tests. |
 | `Examples/PatriciaTree`, `Examples/PatriciaTreeTests` | A larger example: a persistent Patricia tree against `Dictionary`, and ten planted bugs that the test must find. |
 
 ## License

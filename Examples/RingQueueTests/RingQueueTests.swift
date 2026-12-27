@@ -1,5 +1,5 @@
-// The example at the top of the README: ordinary unit tests that miss two bugs, and
-// one property that finds both.
+// The website's queue: ordinary unit tests that miss two bugs, and the property that
+// finds both. SiteTests plants the bugs and compares the reports with the website's.
 import PropertyTesting
 import RingQueue
 import Testing
@@ -40,48 +40,13 @@ private let bugs: [RingQueue.Bug?] = [nil, .growsWithoutUnwrapping, .popsFromSha
     }
 }
 
-/// The property in the README, for a queue with or without a bug.
-private func behavesLikeArray(_ queue: RingQueue) -> Property {
-    equivalent(queue, [Int](),
+@Test func queueBehavesLikeArray() throws {
+    try check(equivalent(RingQueue(), [Int](),
         afterAnySequenceOf: {
             operation("append", .int) { $0.append($1) } and: { $0.append($1) }
             operation("popFirst") { $0.popFirst() } and: { $0.isEmpty ? nil : $0.removeFirst() }
         },
         observing: {
             query("elements") { $0.elements } and: { $0 }
-        })
-}
-
-@Test func queueBehavesLikeArray() throws {
-    try check(behavesLikeArray(RingQueue()))
-}
-
-/// The report of a failing check, or nil if the check passes.
-private func failureReport(planting bug: RingQueue.Bug) -> String? {
-    do {
-        try check(behavesLikeArray(RingQueue(planting: bug)), seed: 1)
-        return nil
-    } catch {
-        return "\(error)"
-    }
-}
-
-@Test func findsElementLostWhileGrowing() throws {
-    let report = try #require(failureReport(planting: .growsWithoutUnwrapping))
-    #expect(report.contains("""
-          ∀ fails for append(0); append(0); append(0); append(0); popFirst(); append(-1); append(0)
-            elements differs
-              left:  [0, 0, 0, 0, 0]
-              right: [0, 0, 0, -1, 0]
-        """), "\(report)")
-}
-
-@Test func findsPopThatChangesACopy() throws {
-    let report = try #require(failureReport(planting: .popsFromSharedStorage))
-    #expect(report.contains("""
-          ∀ fails for append(0); snapshot; popFirst()
-            elements of snapshot 1 differs
-              left:  []
-              right: [0]
-        """), "\(report)")
+        }))
 }
