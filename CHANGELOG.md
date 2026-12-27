@@ -1,0 +1,28 @@
+# Changes
+
+## 0.2.0
+
+**Seeds and recordings from 0.1.0 lead to other cases.** Nothing in the way that properties are written has changed, so
+existing tests compile as before.
+
+New:
+
+- `combination` gets any of the snapshots, not only the latest. The current version is also exchanged with any of them, so
+  two old versions can meet. Reports name the copy: `merge(snapshot 1)`, or `merge(itself)` when there is none yet.
+- `if`, `if`/`else`, `switch` and `for` work in the blocks of `equivalent` and `runs`.
+- `weight:` makes an `operation` or `combination` more likely. An exhaustive check still tries each sequence once.
+
+Changed:
+
+- Shrinking puts fewer steps first, also when the numbers get larger. It now tries to remove any two steps, and to replace
+  two by one. Over 1,000 seeds for each of ten bugs planted in the Patricia tree, 11 reports in 10,000 have more steps
+  than needed, down from 110. That takes 16% more runs of the property on average.
+- A block without operations fails the check with `NothingToDo`. Before, it ended the process.
+- An exhaustive check of `equivalent` has more cases, since there are more copies to choose from: 17% more for the
+  README's queue with up to 7 steps, and 0.1% more for the Patricia tree with up to 4.
+- Bugs that only need the latest copy can take more random cases to find: 24 instead of 17 on average for the most
+  affected of the ten.
+
+## 0.1.0
+
+The first version.

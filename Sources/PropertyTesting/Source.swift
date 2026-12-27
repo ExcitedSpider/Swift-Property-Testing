@@ -21,6 +21,9 @@ public struct Source {
     public static let limit = 10_000
 
     package private(set) var recording: [UInt64] = []
+    /// Where the recording has the elements of sequences and arrays, each with the
+    /// choice before it. Shrinking removes and replaces whole elements.
+    package private(set) var elements: [Range<Int>] = []
     private var rng: SeededRNG?
     private var replayed: [UInt64] = []
     /// Set only in an exhaustive check.
@@ -37,6 +40,23 @@ public struct Source {
     /// can be large.
     public mutating func choose(upTo max: UInt64) throws -> UInt64 {
         try record(max) { $0.upTo(max) }
+    }
+
+    /// One of the alternatives, each as likely as its weight. An exhaustive check tries
+    /// each once, whatever its weight.
+    package mutating func choose(weights: [Int]) throws -> Int {
+        Int(try record(UInt64(weights.count - 1)) { rng in
+            var rest = rng.below(weights.reduce(0, +))
+            return UInt64(weights.firstIndex { weight in
+                rest -= weight
+                return rest < 0
+            }!)
+        })
+    }
+
+    /// Like `choose`, but half of the random choices are 0.
+    mutating func chooseMostlyZero(upTo max: UInt64) throws -> UInt64 {
+        try record(max) { $0.below(2) == 0 ? 0 : $0.upTo(max) }
     }
 
     /// Like `choose`, for a number: an exhaustive check tries only the smallest ones.
@@ -69,10 +89,14 @@ public struct Source {
 
     /// Adds the choices of a nested search, so that replay can repeat them.
     mutating func append(_ other: Source) {
+        elements += other.elements.map { $0.lowerBound + recording.count..<$0.upperBound + recording.count }
         recording += other.recording
         // They are not alternatives of this search.
         enumeration?.maxima += other.recording
     }
+
+    /// Says that the choices from `start` on made one element.
+    mutating func markElement(from start: Int) { elements.append(start..<recording.count) }
 
     /// Says that an exhaustive check does not get to see every case.
     mutating func markIncomplete() { enumeration?.isIncomplete = true }

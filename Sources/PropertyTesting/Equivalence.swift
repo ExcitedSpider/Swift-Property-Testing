@@ -6,15 +6,18 @@ public struct Step<A, B> {
         let description: () -> String
         /// Whether the second model allows the step, or nil if it has no condition.
         var condition: (B) throws -> Bool? = { _ in nil }
-        /// Also gets the latest snapshot. It must not be given a copy of the current
-        /// values: while one exists, copy-on-write never mutates in place.
-        let run: (inout A, inout B, (a: A, b: B)?) throws -> Difference?
+        /// Also gets the snapshots. It must not be given a copy of the current values:
+        /// while one exists, copy-on-write never mutates in place.
+        let run: (inout A, inout B, [(a: A, b: B)]) throws -> Difference?
     }
 
     var name = ""
     /// Whether it compares what the two models return.
     var comparesResults = false
-    let draw: (inout Source) throws -> Paired
+    /// How often it is drawn, relative to the others.
+    var weight = 1
+    /// Also gets the number of snapshots that there will be when it is run.
+    let draw: (inout Source, Int) throws -> Paired
 }
 
 /// A way to look at two models that must not tell them apart. Build it with `query`,
@@ -44,10 +47,11 @@ struct Difference {
 
 extension Step {
     fileprivate static func act(
-        _ name: String, comparesResults: Bool = false, _ draw: @escaping (inout Source) throws -> (
+        _ name: String, weight: Int, comparesResults: Bool = false, _ draw: @escaping (inout Source) throws -> (
             arguments: () -> String, condition: (B) throws -> Bool?, run: (inout A, inout B) throws -> Difference?)
     ) -> Step {
-        Step(name: name, comparesResults: comparesResults) { source in
+        precondition(weight > 0, "the weight of an operation must be at least 1")
+        return Step(name: name, comparesResults: comparesResults, weight: weight) { source, _ in
             let (arguments, condition, run) = try draw(&source)
             return Paired(description: { "\(name)(\(arguments()))" }, condition: condition) { a, b, _ in
                 try run(&a, &b)
@@ -59,80 +63,96 @@ extension Step {
 // MARK: - Operations: change both models, and compare what they return
 
 /// Does the same to both models. When `condition` is given, a step where it does not
-/// hold for the second model, the trusted one, is skipped.
+/// hold for the second model, the trusted one, is skipped. A step with `weight: 5` is
+/// drawn five times as often as one without.
 public func operation<A, B>(
-    _ name: String, when condition: ((B) throws -> Bool)? = nil,
+    _ name: String, weight: Int = 1, when condition: ((B) throws -> Bool)? = nil,
     _ a: @escaping (inout A) throws -> Void, and b: @escaping (inout B) throws -> Void
 ) -> Step<A, B> {
-    .act(name) { _ in ({ "" }, { try condition?($0) }, { try a(&$0); try b(&$1); return nil }) }
+    .act(name, weight: weight) { _ in ({ "" }, { try condition?($0) }, { try a(&$0); try b(&$1); return nil }) }
 }
 public func operation<A, B, R: Equatable>(
-    _ name: String, when condition: ((B) throws -> Bool)? = nil,
+    _ name: String, weight: Int = 1, when condition: ((B) throws -> Bool)? = nil,
     _ a: @escaping (inout A) throws -> R, and b: @escaping (inout B) throws -> R
 ) -> Step<A, B> {
-    .act(name, comparesResults: true) { _ in ({ "" }, { try condition?($0) }, { Difference(try a(&$0), try b(&$1)) }) }
+    .act(name, weight: weight, comparesResults: true) { _ in ({ "" }, { try condition?($0) }, { Difference(try a(&$0), try b(&$1)) }) }
 }
 public func operation<A, B, K>(
-    _ name: String, _ k: Gen<K>, when condition: ((B, K) throws -> Bool)? = nil,
+    _ name: String, _ k: Gen<K>, weight: Int = 1, when condition: ((B, K) throws -> Bool)? = nil,
     _ a: @escaping (inout A, K) throws -> Void, and b: @escaping (inout B, K) throws -> Void
 ) -> Step<A, B> {
-    .act(name) { source in
+    .act(name, weight: weight) { source in
         let k = try k.run(&source)
         return ({ describe(k) }, { try condition?($0, k) }, { try a(&$0, k); try b(&$1, k); return nil })
     }
 }
 public func operation<A, B, K, R: Equatable>(
-    _ name: String, _ k: Gen<K>, when condition: ((B, K) throws -> Bool)? = nil,
+    _ name: String, _ k: Gen<K>, weight: Int = 1, when condition: ((B, K) throws -> Bool)? = nil,
     _ a: @escaping (inout A, K) throws -> R, and b: @escaping (inout B, K) throws -> R
 ) -> Step<A, B> {
-    .act(name, comparesResults: true) { source in
+    .act(name, weight: weight, comparesResults: true) { source in
         let k = try k.run(&source)
         return ({ describe(k) }, { try condition?($0, k) }, { Difference(try a(&$0, k), try b(&$1, k)) })
     }
 }
 public func operation<A, B, K, V>(
-    _ name: String, _ k: Gen<K>, _ v: Gen<V>, when condition: ((B, K, V) throws -> Bool)? = nil,
+    _ name: String, _ k: Gen<K>, _ v: Gen<V>, weight: Int = 1, when condition: ((B, K, V) throws -> Bool)? = nil,
     _ a: @escaping (inout A, K, V) throws -> Void, and b: @escaping (inout B, K, V) throws -> Void
 ) -> Step<A, B> {
-    .act(name) { source in
+    .act(name, weight: weight) { source in
         let (k, v) = (try k.run(&source), try v.run(&source))
         return ({ describe(k, v) }, { try condition?($0, k, v) }, { try a(&$0, k, v); try b(&$1, k, v); return nil })
     }
 }
 public func operation<A, B, K, V, R: Equatable>(
-    _ name: String, _ k: Gen<K>, _ v: Gen<V>, when condition: ((B, K, V) throws -> Bool)? = nil,
+    _ name: String, _ k: Gen<K>, _ v: Gen<V>, weight: Int = 1, when condition: ((B, K, V) throws -> Bool)? = nil,
     _ a: @escaping (inout A, K, V) throws -> R, and b: @escaping (inout B, K, V) throws -> R
 ) -> Step<A, B> {
-    .act(name, comparesResults: true) { source in
+    .act(name, weight: weight, comparesResults: true) { source in
         let (k, v) = (try k.run(&source), try v.run(&source))
         return ({ describe(k, v) }, { try condition?($0, k, v) }, { Difference(try a(&$0, k, v), try b(&$1, k, v)) })
     }
 }
 
-/// An operation on two values of each model, such as a merge. The second is the
-/// latest snapshot, or a copy of the current value if there is none, so the two
-/// often share storage.
+/// An operation on two values of each model, such as a merge. The second is any of the
+/// snapshots, or a copy of the current value if there is none, so the two often share
+/// storage. Since the current value can be swapped with any snapshot, two old versions
+/// can meet too.
 public func combination<A, B, R: Equatable>(
-    _ name: String, _ a: @escaping (inout A, A) throws -> R, and b: @escaping (inout B, B) throws -> R
+    _ name: String, weight: Int = 1,
+    _ a: @escaping (inout A, A) throws -> R, and b: @escaping (inout B, B) throws -> R
 ) -> Step<A, B> {
-    Step(name: name, comparesResults: true) { _ in
-        .init(description: { "\(name)(snapshot)" }) { left, right, snapshot in
-            let other = snapshot ?? (left, right)
-            return Difference(try a(&left, other.a), try b(&right, other.b))
+    .combine(name, weight: weight, comparesResults: true) { Difference(try a(&$0, $2), try b(&$1, $3)) }
+}
+public func combination<A, B>(
+    _ name: String, weight: Int = 1,
+    _ a: @escaping (inout A, A) throws -> Void, and b: @escaping (inout B, B) throws -> Void
+) -> Step<A, B> {
+    .combine(name, weight: weight, comparesResults: false) { try a(&$0, $2); try b(&$1, $3); return nil }
+}
+
+extension Step {
+    fileprivate static func combine(
+        _ name: String, weight: Int, comparesResults: Bool, _ run: @escaping (inout A, inout B, A, B) throws -> Difference?
+    ) -> Step {
+        precondition(weight > 0, "the weight of an operation must be at least 1")
+        return Step(name: name, comparesResults: comparesResults, weight: weight) { source, count in
+            let index = try drawSnapshot(of: count, from: &source)
+            return Paired(description: { "\(name)(\(index.map { "snapshot \($0 + 1)" } ?? "itself"))" }) { a, b, snapshots in
+                let other = index.map { snapshots[$0] } ?? (a: a, b: b)
+                return try run(&a, &b, other.a, other.b)
+            }
         }
     }
 }
-public func combination<A, B>(
-    _ name: String, _ a: @escaping (inout A, A) throws -> Void, and b: @escaping (inout B, B) throws -> Void
-) -> Step<A, B> {
-    Step(name: name) { _ in
-        .init(description: { "\(name)(snapshot)" }) { left, right, snapshot in
-            let other = snapshot ?? (left, right)
-            try a(&left, other.a)
-            try b(&right, other.b)
-            return nil
-        }
-    }
+
+/// The index of a snapshot, or nil if there is none. The latest is the simplest, and the
+/// most likely, since it has the most in common with the current value.
+private func drawSnapshot(of count: Int, from source: inout Source) throws -> Int? {
+    // Also when there is nothing to choose, so that shrinking can remove a snapshot
+    // without changing what the later choices mean.
+    let age = Int(try source.chooseMostlyZero(upTo: UInt64(max(count, 1) - 1)))
+    return count == 0 ? nil : count - 1 - age
 }
 
 // MARK: - Observations: compare without changing anything
@@ -180,29 +200,29 @@ public func invariant<A, B>(_ name: String, _ check: @escaping (A) throws -> Voi
 // MARK: - The same steps for both models, when they have one type or share a protocol
 
 public func operation<P>(
-    _ name: String, when condition: ((P) throws -> Bool)? = nil,
+    _ name: String, weight: Int = 1, when condition: ((P) throws -> Bool)? = nil,
     _ both: @escaping (inout P) throws -> Void
-) -> Step<P, P> { operation(name, when: condition, both, and: both) }
+) -> Step<P, P> { operation(name, weight: weight, when: condition, both, and: both) }
 public func operation<P, R: Equatable>(
-    _ name: String, when condition: ((P) throws -> Bool)? = nil,
+    _ name: String, weight: Int = 1, when condition: ((P) throws -> Bool)? = nil,
     _ both: @escaping (inout P) throws -> R
-) -> Step<P, P> { operation(name, when: condition, both, and: both) }
+) -> Step<P, P> { operation(name, weight: weight, when: condition, both, and: both) }
 public func operation<P, K>(
-    _ name: String, _ k: Gen<K>, when condition: ((P, K) throws -> Bool)? = nil,
+    _ name: String, _ k: Gen<K>, weight: Int = 1, when condition: ((P, K) throws -> Bool)? = nil,
     _ both: @escaping (inout P, K) throws -> Void
-) -> Step<P, P> { operation(name, k, when: condition, both, and: both) }
+) -> Step<P, P> { operation(name, k, weight: weight, when: condition, both, and: both) }
 public func operation<P, K, R: Equatable>(
-    _ name: String, _ k: Gen<K>, when condition: ((P, K) throws -> Bool)? = nil,
+    _ name: String, _ k: Gen<K>, weight: Int = 1, when condition: ((P, K) throws -> Bool)? = nil,
     _ both: @escaping (inout P, K) throws -> R
-) -> Step<P, P> { operation(name, k, when: condition, both, and: both) }
+) -> Step<P, P> { operation(name, k, weight: weight, when: condition, both, and: both) }
 public func operation<P, K, V>(
-    _ name: String, _ k: Gen<K>, _ v: Gen<V>, when condition: ((P, K, V) throws -> Bool)? = nil,
+    _ name: String, _ k: Gen<K>, _ v: Gen<V>, weight: Int = 1, when condition: ((P, K, V) throws -> Bool)? = nil,
     _ both: @escaping (inout P, K, V) throws -> Void
-) -> Step<P, P> { operation(name, k, v, when: condition, both, and: both) }
+) -> Step<P, P> { operation(name, k, v, weight: weight, when: condition, both, and: both) }
 public func operation<P, K, V, R: Equatable>(
-    _ name: String, _ k: Gen<K>, _ v: Gen<V>, when condition: ((P, K, V) throws -> Bool)? = nil,
+    _ name: String, _ k: Gen<K>, _ v: Gen<V>, weight: Int = 1, when condition: ((P, K, V) throws -> Bool)? = nil,
     _ both: @escaping (inout P, K, V) throws -> R
-) -> Step<P, P> { operation(name, k, v, when: condition, both, and: both) }
+) -> Step<P, P> { operation(name, k, v, weight: weight, when: condition, both, and: both) }
 public func query<P, R: Equatable>(_ name: String, _ both: @escaping (P) throws -> R) -> Observation<P, P> {
     query(name, both, and: both)
 }
@@ -228,7 +248,11 @@ struct NothingToCompare: Error, CustomStringConvertible {
     var description: String { "NothingToCompare: `equivalent` needs an observation, or a step that returns a result" }
 }
 
-private enum Command<A, B> { case act(Int, Step<A, B>.Paired), snapshot, swap }
+private enum Command<A, B> {
+    case act(Int, Step<A, B>.Paired), snapshot
+    /// Exchanges the current values with the snapshot at an index, if there is one.
+    case swap(Int?)
+}
 
 /// The two models cannot be told apart: after any sequence of the steps, every
 /// observation agrees, and so does everything that the steps returned.
@@ -242,11 +266,11 @@ public func equivalent<A, B>(
     @Steps<Observation<A, B>> observing observations: () -> [Observation<A, B>]
 ) -> Property {
     let steps = steps()
-    precondition(!steps.isEmpty, "equivalent needs at least one operation")
     // What a sequence is made of: the steps, and the observations with arguments.
     let observations = observations()
+    // Errors, since a negation could turn a verdict into a pass.
+    if steps.isEmpty { return Property(.and(.truth(true) { [] }) { throw NothingToDo() }) }
     if observations.isEmpty, !steps.contains(where: \.comparesResults) {
-        // An error, since a negation could turn a verdict into a pass.
         return Property(.and(.truth(true) { [] }) { throw NothingToCompare() })
     }
     var actions = steps
@@ -254,7 +278,7 @@ public func equivalent<A, B>(
     var withSnapshots: [(name: String, compare: (A, A, B, B) throws -> Difference?)] = []
     for observation in observations {
         switch observation.kind {
-        case .drawn(let draw): actions.append(Step(draw: draw))
+        case .drawn(let draw): actions.append(Step { source, _ in try draw(&source) })
         case .always(let name, let compare): afterEveryStep.append((name, compare))
         case .pairwise(let name, let compare): withSnapshots.append((name, compare))
         }
@@ -264,17 +288,22 @@ public func equivalent<A, B>(
     let hasSnapshots = !(type(of: a() as Any) is AnyObject.Type || type(of: b() as Any) is AnyObject.Type)
     // Fixed copies, since the closures below outlive this call.
     let (draws, observed, compared) = (actions, afterEveryStep, withSnapshots)
+    let weights = draws.map(\.weight) + (hasSnapshots ? [1, 1] : [])
 
     return Property(.sampled(.forAll) { source in
+        var snapshotCount = 0
         let commands: [Command<A, B>] = try drawSequence(upTo: maxSteps, from: &source) { source in
-            let choice = Int(try source.choose(upTo: UInt64(draws.count + (hasSnapshots ? 1 : -1))))
-            return choice < draws.count ? .act(choice, try draws[choice].draw(&source)) : choice == draws.count ? .snapshot : .swap
+            let choice = try source.choose(weights: weights)
+            if choice < draws.count { return .act(choice, try draws[choice].draw(&source, snapshotCount)) }
+            if choice > draws.count { return .swap(try drawSnapshot(of: snapshotCount, from: &source)) }
+            snapshotCount += 1
+            return .snapshot
         }
         let names: [() -> String] = commands.map { command in
             switch command {
             case .act(_, let paired): paired.description
             case .snapshot: { "snapshot" }
-            case .swap: { "swap" }
+            case .swap(let index): { index.map { "swap(snapshot \($0 + 1))" } ?? "swap" }
             }
         }
         let log = StepLog(names)
@@ -316,15 +345,16 @@ public func equivalent<A, B>(
                 case .act(let index, let paired):
                     let condition = try paired.condition(right)
                     guard log.allows(position, operation: index, draws[index].name, condition: condition) else { continue }
-                    if let difference = try paired.run(&left, &right, snapshots.last) {
+                    if let difference = try paired.run(&left, &right, snapshots) {
                         return failure(names[position](), difference)
                     }
                 case .snapshot:
                     snapshots.append((left, right))
-                case .swap:
-                    guard let last = snapshots.popLast() else { continue }
-                    snapshots.append((left, right))
-                    (left, right) = last
+                case .swap(let index):
+                    guard let index else { continue }
+                    let old = snapshots[index]
+                    snapshots[index] = (left, right)
+                    (left, right) = old
                 }
                 if let failure = try observe() { return failure }
             }

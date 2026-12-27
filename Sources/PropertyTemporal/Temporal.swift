@@ -144,9 +144,9 @@ public func closing<S>(
     _ name: String, times: Int, when condition: ((S) throws -> Bool)? = nil, _ run: @escaping (inout S) throws -> Void
 ) -> Action<S> {
     precondition(times > 0)
-    return Action(name: name, draw: { _ in
+    return Action(name: name, closingTimes: times) { _ in
         Move(description: { "closing: \(name)() × \(times)" }, condition: { try condition?($0) }, run: run)
-    }, closingTimes: times)
+    }
 }
 
 /// The runs of a system. The state is copied after every step, so it must be a
@@ -160,11 +160,12 @@ public func runs<S>(
     let all = steps()
     let actions = all.filter { $0.closingTimes == 0 }
     let endings = all.filter { $0.closingTimes > 0 }
-    precondition(!actions.isEmpty, "runs needs at least one operation")
     precondition(!(type(of: initial() as Any) is AnyObject.Type), "runs needs a value type, not a class")
+    let weights = actions.map(\.weight)
     return Runs(draw: { source in
+        guard !actions.isEmpty else { throw NothingToDo() }
         let moves = try drawSequence(upTo: maxSteps, from: &source) { source in
-            let index = Int(try source.choose(upTo: UInt64(actions.count - 1)))
+            let index = try source.choose(weights: weights)
             return (index: index, move: try actions[index].draw(&source))
         }
         let last = try endings.enumerated().map { (index: actions.count + $0, move: try $1.draw(&source)) }

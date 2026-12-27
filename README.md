@@ -71,13 +71,13 @@ theorem is [proved](#what-a-result-means), not only tested.
 
 It needs Swift 6 and has no third-party dependencies.
 
-> **Status:** 0.1.0 is the first version. The API may still change before 1.0.
+> **Status:** this is 0.2.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
 
 ## Adding it to a package
 
 ```swift
 // In `dependencies` of the package:
-.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.1.0")
+.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.2.0")
 
 // In `dependencies` of a test target:
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")
@@ -164,7 +164,8 @@ a sequence that tells them apart.
 | --- | --- |
 | `operation("insert", keys, values) {…} and: {…}` | Does the same to both. Results are compared, if there are any. |
 | `operation("pop", when: {…}) {…} and: {…}` | Is run only where the condition holds. |
-| `combination("merge") {…} and: {…}` | An operation on two versions of each model: the current one and an earlier copy. |
+| `operation("insert", keys, values, weight: 5) {…} and: {…}` | Is drawn five times as often as a step without a weight. |
+| `combination("merge") {…} and: {…}` | An operation on two versions of each model: the current one and any earlier copy. |
 
 **`observing`** takes what must not differ:
 
@@ -179,7 +180,8 @@ a sequence that tells them apart.
 A check with nothing to compare fails: give at least one observation, or a step that returns a result.
 
 **Snapshots are automatic.** The library copies both models at random points, goes on with either copy, and compares
-the old ones again after later steps. That finds missing copy-on-write. Classes have no snapshots.
+the old ones again after later steps. That finds missing copy-on-write. Classes have no snapshots. In a report, `snapshot 1`
+is the first copy taken, `swap(snapshot 1)` exchanges it with the current version, and `merge(snapshot 1)` merges it into that.
 
 If both types share a protocol, write each step once:
 
@@ -196,6 +198,29 @@ If both types share a protocol, write each step once:
         }))
 }
 ```
+
+### Weights, `if` and `for`
+
+Both blocks can contain `if`, `if`/`else`, `switch` and `for`. This test inserts more often than it deletes, so that the
+maps grow, and looks up every key after every step:
+
+```swift
+@Test func sortedMapBehavesLikeDictionaryWhenItGrows() throws {
+    try check(equivalent(SortedMap(), [Int: Int](),
+        afterAnySequenceOf: {
+            operation("insert", keys, .int, weight: 5) { $0[$1] = $2 } and: { $0[$1] = $2 }
+            operation("delete", keys) { $0[$1] = nil } and: { $0[$1] = nil }
+        },
+        observing: {
+            for key in 0...9 {
+                query("lookup \(key)") { $0[key] } and: { $0[key] }
+            }
+        }))
+}
+```
+
+A weight changes only how often a random check draws a step. An exhaustive check tries each sequence once anyway. If no
+operation is left, for example since the condition of an `if` is false, the check fails.
 
 ### Conditions
 
@@ -377,8 +402,10 @@ its line and goes on.
 
 - **Search order.** Neighbouring quantifiers of the same kind share samples: ∀x ∀y tries 1,000 pairs. Alternating
   sampled ones start a new search for each value, so ∀x ∃y can cost 1,000 × 1,000 evaluations, and ∃x ∀y up to 1,000 × 11,000.
-- **Shrinking** prefers shorter recordings, then smaller numbers, and stops at a local minimum. An inconclusive
-  result is not shrunk, since it is not a counterexample. An exhaustive check does not need to shrink.
+- **Shrinking** prefers fewer steps and elements, then shorter recordings, then smaller numbers. It also tries to remove any
+  two steps, and to replace two by one. It still stops at a local minimum: with ten bugs
+  planted in the Patricia tree, 11 of 10,000 reports had one or two steps more than the fewest possible.
+  An inconclusive result is not shrunk, since it is not a counterexample. An exhaustive check does not need to shrink.
 - **A seed** repeats a run only with the same version of the library.
 
 ## Swift pitfalls

@@ -108,10 +108,10 @@ package func examine(
         return report
     }
 
-    let shrunk = shrink(smallest.recording, budget: shrinkBudget) { candidate in
+    let shrunk = shrink(smallest.source, budget: shrinkBudget) { candidate in
         guard let found = replay(formula, candidate) else { return nil }
-        if isSimpler(found.recording, than: smallest.recording) { smallest = found }
-        return found.recording
+        if isSimpler(found.source, than: smallest.source) { smallest = found }
+        return found.source
     }
     report.outcome = smallest.outcome
     report.evidence = smallest.evidence
@@ -163,7 +163,7 @@ extension Report {
             outcome = .settled(finding.verdict)
             evidence = finding.evidence()
             if finding.verdict == .refuted {
-                return Failure(outcome: outcome, evidence: evidence, recording: evaluator.refuter.recording)
+                return Failure(outcome: outcome, evidence: evidence, source: evaluator.refuter)
             }
             if finding.verdict.passes, !isReplay {
                 if evaluator.hasUnexercisedPart { outcome = .vacuous }
@@ -172,7 +172,7 @@ extension Report {
         } catch let thrown as Thrown {
             outcome = .threw(thrown.error)
             evidence = thrown.evidence
-            return Failure(outcome: outcome, evidence: evidence, recording: evaluator.refuter.recording)
+            return Failure(outcome: outcome, evidence: evidence, source: evaluator.refuter)
         } catch is Discard {
             // Only a replay, or a Discard outside every quantifier, gets here.
             outcome = isReplay ? .settled(.notRefuted) : .gaveUp
@@ -188,8 +188,10 @@ extension Report {
 private struct Failure {
     let outcome: Report.Outcome
     let evidence: [String]
-    let recording: [UInt64]
+    /// With the refuter's choices.
+    let source: Source
 
+    var recording: [UInt64] { source.recording }
     var headline: String { if case .threw(let error) = outcome { "threw \(error)" } else { "was refuted" } }
 }
 
@@ -199,9 +201,9 @@ private func replay(_ formula: Formula, _ recording: [UInt64]) -> Failure? {
     do {
         let finding = try evaluator.evaluate(formula)
         guard finding.verdict == .refuted else { return nil }
-        return Failure(outcome: .settled(.refuted), evidence: finding.evidence(), recording: evaluator.refuter.recording)
+        return Failure(outcome: .settled(.refuted), evidence: finding.evidence(), source: evaluator.refuter)
     } catch let thrown as Thrown {
-        return Failure(outcome: .threw(thrown.error), evidence: thrown.evidence, recording: evaluator.refuter.recording)
+        return Failure(outcome: .threw(thrown.error), evidence: thrown.evidence, source: evaluator.refuter)
     } catch {
         return nil
     }

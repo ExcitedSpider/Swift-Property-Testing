@@ -198,6 +198,27 @@ private struct Server {
             == "∀ fails for closing: finish() × 100")
     }
 
+    @Test func conditionsLoopsAndWeights() {
+        final class Tally { var counts: [Int: Int] = [:] }
+        let tally = Tally()
+        func counter(_ amounts: ClosedRange<Int>?) -> Runs<Int> {
+            runs(of: 0) {
+                if let amounts {
+                    for amount in amounts {
+                        operation("add \(amount)", weight: amount) { tally.counts[amount, default: 0] += 1; $0 += amount }
+                    }
+                }
+            }
+        }
+        #expect(examine(counter(1...4) ⊨ □{ $0 >= 0 }, seed: 1).passes)
+        let ratio = Double(tally.counts[4]!) / Double(tally.counts[1]!)
+        #expect(3.5 < ratio && ratio < 4.5, "\(ratio)")
+        #expect(examine(counter(1...4) ⊨ □{ $0 < 4 }, seed: 1).evidence.first == "∀ fails for add 4()")
+        for claim in [counter(nil) ⊨ □{ $0 >= 0 }, ¬(counter(nil) ⊨ □{ $0 >= 0 })] {
+            #expect(examine(claim, seed: 1).headline.hasPrefix("threw NothingToDo"))
+        }
+    }
+
     /// Two submits are not enough to lose the third request.
     @Test func exhaustiveRuns() {
         let property = server(losesThird: true, closing: true) ⊨ allAreServed
