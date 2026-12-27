@@ -1,0 +1,208 @@
+/// Throws a `PropertyFailure` unless the verdict on `property` passes.
+///
+/// - Parameters:
+///   - seed: Repeats an earlier run. Random by default, and always in the report.
+///   - cases: How many samples each search tries.
+///   - recording: Repeats only the counterexample with this recording, from a report.
+///
+/// A trap in the code under test, such as an index out of range, ends the process
+/// without a report. To find such a case, pass a fixed `seed`.
+public func check(
+    _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000, replaying recording: [UInt64]? = nil
+) throws {
+    let report = examine(property, seed: seed, cases: cases, replaying: recording)
+    if !report.passes { throw PropertyFailure(report: report) }
+}
+
+/// Tries every case up to `bound`, and throws a `PropertyFailure` unless all pass.
+/// It says nothing about cases beyond the bound.
+///
+/// The counterexample in the report is the simplest one: no shorter sequence within
+/// the bound fails.
+public func check(_ property: some Proposition, exhaustively bound: Bound) throws {
+    let report = examine(property, exhaustively: bound)
+    if !report.passes { throw PropertyFailure(report: report) }
+}
+
+public struct PropertyFailure: Error, CustomStringConvertible {
+    package let report: Report
+    public var description: String { report.description }
+}
+
+package struct Report: CustomStringConvertible {
+    package enum Outcome {
+        case settled(Verdict)
+        case threw(any Error)
+        /// The verdict would pass, but part of the formula was never exercised.
+        case vacuous
+        /// The verdict would pass, but the condition of these operations never held.
+        case neverEnabled([String])
+        case gaveUp
+        /// An exhaustive check needed too many cases. It covered every one with
+        /// sequences up to `length`, if any.
+        case cutShort(length: Int?)
+    }
+
+    package internal(set) var outcome: Outcome
+    package internal(set) var evidence: [String] = []
+    package let seed: UInt64
+    /// Set for an exhaustive check, which has no use for a seed.
+    package internal(set) var bound: Bound?
+    package internal(set) var cases = 0
+    package internal(set) var discards = 0
+    /// The refuter's choices for a counterexample. Empty if it made none.
+    package internal(set) var recording: [UInt64] = []
+    package internal(set) var notes: [String] = []
+
+    package var passes: Bool {
+        if case .settled(let verdict) = outcome { verdict.passes } else { false }
+    }
+
+    package var headline: String {
+        switch outcome {
+        case .settled(.proved): "proved"
+        case .settled(.notRefuted): "passed: no counterexample found"
+        case .settled(.notProved): "inconclusive: no witness found, which does not show that none exists"
+        case .settled(.refuted): "refuted"
+        case .threw(let error): "threw \(error)"
+        case .vacuous: "vacuous: the left side of a ==> never held, or a forAll never had an element"
+        case .neverEnabled(let names): "vacuous: the condition of \(names.joined(separator: ", ")) never held"
+        case .gaveUp: "gave up: too many samples were discarded"
+        case .cutShort(nil): "incomplete: stopped before every case was tried"
+        case .cutShort(let length?):
+            "incomplete: stopped before every case was tried. Up to length \(length), there is no counterexample"
+        }
+    }
+
+    package var description: String {
+        var lines = [headline] + evidence.map { "  " + $0 }
+        let search = bound.map { "every case up to length \($0.length) with \($0.values) value\($0.values == 1 ? "" : "s")" } ?? "seed \(seed)"
+        lines.append("  \(search), \(cases) cases, \(discards) discards")
+        lines += notes.map { "  " + $0 }
+        if !recording.isEmpty { lines.append("  replaying: \(recording)") }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Evaluates a property, and shrinks the counterexample if there is one.
+package func examine(
+    _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000,
+    replaying recording: [UInt64]? = nil, shrinkBudget: Int = 20_000
+) -> Report {
+    precondition(cases > 0, "a check without cases would pass vacuously")
+    let formula = property.asProperty.formula
+    let seed = seed ?? .random(in: .min ... .max)
+    let evaluator = recording.map(Evaluator.init(replaying:)) ?? Evaluator(seed: seed, cases: cases)
+    var report = Report(outcome: .gaveUp, seed: seed)
+
+    let failure = report.evaluate(formula, evaluator, isReplay: recording != nil)
+    report.cases = evaluator.cases
+    report.discards = evaluator.discards
+
+    guard let failure else { return report }
+    report.recording = failure.recording
+    guard recording == nil, !failure.recording.isEmpty else { return report }
+    guard var smallest = replay(formula, failure.recording) else {
+        report.recording = []
+        report.notes.append("not shrunk: it depends on the search for a witness, so only the seed repeats it")
+        return report
+    }
+
+    let shrunk = shrink(smallest.recording, budget: shrinkBudget) { candidate in
+        guard let found = replay(formula, candidate) else { return nil }
+        if isSimpler(found.recording, than: smallest.recording) { smallest = found }
+        return found.recording
+    }
+    report.outcome = smallest.outcome
+    report.evidence = smallest.evidence
+    report.recording = smallest.recording
+    report.notes.append(
+        "shrunk from \(failure.recording.count) to \(smallest.recording.count) choices in \(shrunk.runs) runs"
+            + (shrunk.ranOutOfBudget ? " (budget ran out, may not be minimal)" : ""))
+    if failure.headline != smallest.headline {
+        report.notes.append("before shrinking, it \(failure.headline)")
+    }
+    return report
+}
+
+/// Evaluates a property on every case up to `bound`. It starts with short sequences,
+/// so that a counterexample has as few elements as possible.
+package func examine(_ property: some Proposition, exhaustively bound: Bound) -> Report {
+    let formula = property.asProperty.formula
+    var remaining = bound.cases
+    var length = 0
+    while true {
+        let evaluator = Evaluator(bound: bound, length: length, remaining: remaining)
+        var report = Report(outcome: .gaveUp, seed: 0)
+        report.bound = Bound(length: length, values: bound.values, cases: bound.cases)
+        let failure = report.evaluate(formula, evaluator, isReplay: false)
+        remaining = evaluator.remaining
+        report.cases = evaluator.cases
+        report.discards = evaluator.discards
+        if let failure {
+            report.notes.append(
+                evaluator.mayHaveSimpler
+                    ? "there may be a simpler one: the search was cut short" : "no simpler case within these limits fails")
+            if replay(formula, failure.recording) != nil { report.recording = failure.recording }
+            return report
+        }
+        if case .cutShort = report.outcome {
+            report.outcome = .cutShort(length: length == 0 ? nil : length - 1)
+            return report
+        }
+        if length == bound.length || !evaluator.lengthWasCut { return report }
+        length += 1
+    }
+}
+
+extension Report {
+    /// Sets the outcome and the evidence. Returns the counterexample if there is one.
+    fileprivate mutating func evaluate(_ formula: Formula, _ evaluator: Evaluator, isReplay: Bool) -> Failure? {
+        do {
+            let finding = try evaluator.evaluate(formula)
+            outcome = .settled(finding.verdict)
+            evidence = finding.evidence()
+            if finding.verdict == .refuted {
+                return Failure(outcome: outcome, evidence: evidence, recording: evaluator.refuter.recording)
+            }
+            if finding.verdict.passes, !isReplay {
+                if evaluator.hasUnexercisedPart { outcome = .vacuous }
+                else if !evaluator.neverEnabled.isEmpty { outcome = .neverEnabled(evaluator.neverEnabled) }
+            }
+        } catch let thrown as Thrown {
+            outcome = .threw(thrown.error)
+            evidence = thrown.evidence
+            return Failure(outcome: outcome, evidence: evidence, recording: evaluator.refuter.recording)
+        } catch is Discard {
+            // Only a replay, or a Discard outside every quantifier, gets here.
+            outcome = isReplay ? .settled(.notRefuted) : .gaveUp
+        } catch is CutShort {
+            outcome = .cutShort(length: nil)
+        } catch {
+            outcome = .gaveUp
+        }
+        return nil
+    }
+}
+
+private struct Failure {
+    let outcome: Report.Outcome
+    let evidence: [String]
+    let recording: [UInt64]
+
+    var headline: String { if case .threw(let error) = outcome { "threw \(error)" } else { "was refuted" } }
+}
+
+/// The failure that a recording leads to, if any.
+private func replay(_ formula: Formula, _ recording: [UInt64]) -> Failure? {
+    let evaluator = Evaluator(replaying: recording)
+    do {
+        let finding = try evaluator.evaluate(formula)
+        guard finding.verdict == .refuted else { return nil }
+        return Failure(outcome: .settled(.refuted), evidence: finding.evidence(), recording: evaluator.refuter.recording)
+    } catch let thrown as Thrown {
+        return Failure(outcome: .threw(thrown.error), evidence: thrown.evidence, recording: evaluator.refuter.recording)
+    } catch {
+        return nil
+    }
+}

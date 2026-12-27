@@ -1,0 +1,25 @@
+import PropertyTesting
+import Testing
+
+/// Like `check`, but records an issue at the calling line and lets the test go on.
+public func expect(
+    _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000, replaying recording: [UInt64]? = nil,
+    sourceLocation: SourceLocation = #_sourceLocation
+) {
+    record(sourceLocation) { try check(property, seed: seed, cases: cases, replaying: recording) }
+}
+
+/// Like `check(_:exhaustively:)`, but records an issue and lets the test go on.
+public func expect(
+    _ property: some Proposition, exhaustively bound: Bound, sourceLocation: SourceLocation = #_sourceLocation
+) {
+    record(sourceLocation) { try check(property, exhaustively: bound) }
+}
+
+private func record(_ sourceLocation: SourceLocation, _ check: () throws -> Void) {
+    do {
+        try check()
+    } catch {
+        Issue.record("\(error)", sourceLocation: sourceLocation)
+    }
+}

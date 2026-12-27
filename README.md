@@ -1,0 +1,351 @@
+# swift-property-testing
+
+Write what should be true, as a formula. The library looks for a counterexample and shrinks it.
+
+```swift
+@Test func readOverWrite() throws {
+    try check(∀(dictionaries, keys, keys, .int, { d, k, j, v in
+        var updated = d
+        updated[k] = v
+        return updated[j] ≡ (j == k ? v : d[j])
+    }))
+}
+```
+
+Or say that two data structures behave the same:
+
+```swift
+@Test func sortedMapBehavesLikeDictionary() throws {
+    try check(equivalent(SortedMap(), [Int: Int](),
+        afterAnySequenceOf: {
+            operation("insert", keys, .int) { $0[$1] = $2 } and: { $0[$1] = $2 }
+            operation("delete", keys) { $0[$1] = nil } and: { $0[$1] = nil }
+        },
+        observing: {
+            query("lookup", keys) { $0[$1] } and: { $0[$1] }
+            query("count") { $0.count } and: { $0.count }
+            invariant("sorted") { map in
+                zip(map.entries, map.entries.dropFirst()).allSatisfy { $0.key < $1.key }
+            }
+        }))
+}
+```
+
+A failure names the shortest input it found. Here `SortedMap` has a planted bug: its setter looks for the key in the
+wrong place.
+
+```text
+refuted
+  ∀ fails for insert(0, 0); delete(0)
+    count differs
+      left:  1
+      right: 0
+  seed 1, 1 cases, 0 discards
+  shrunk from 38 to 8 choices in 621 runs
+  replaying: [1, 0, 0, 0, 1, 1, 0, 0]
+```
+
+It needs Swift 6 and has no third-party dependencies.
+
+> **Status:** there is no release yet, and the API may still change.
+
+## Adding it to a package
+
+```swift
+// In `dependencies` of the package:
+.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", branch: "main")
+
+// In `dependencies` of a test target:
+.product(name: "PropertyTesting", package: "Swift-Property-Testing")
+```
+
+Add `PropertyTemporal` for temporal logic, and `PropertyExpectations` for `expect`, in the same way.
+
+## Formulas
+
+| Logic | Symbol | Spelled out |
+| --- | --- | --- |
+| for all | `∀(domain, { x in … })` | `forAll(gen) { x in … }`, `forAll(in: elements) { x in … }` |
+| exists | `∃(domain, { x in … })` | `exists(gen) { x in … }`, `exists(in: elements) { x in … }` |
+| implies | `p ⇒ q` | `p ==> q` |
+| and, or, not | `p ∧ q`, `p ∨ q`, `¬p` | `p && q`, `p \|\| q`, `!p` |
+| equal, reporting both sides | `a ≡ b` | `equal(a, b)` |
+| relations | `≤` `≥` `≠` `∈` `∉` | `<=` `>=` `!=` `contains` |
+
+The domain is a generator, which is **sampled**, or a collection such as `1..<7`, of which **every element** is tried.
+From tightest to loosest: `¬`, relations, `∧`, `∨`, `⇒`. Implication groups to the right.
+
+```swift
+@Test func orderIsTransitive() throws {
+    try check(∀(keys, keys, keys, { x, y, z in x ≤ y ⇒ y ≤ z ⇒ x ≤ z }))
+}
+
+@Test func everyNonzeroResidueHasAnInverse() throws {
+    try check(∀(1..<7, { a in ∃(1..<7, { b in a * b % 7 == 1 }) }))
+}
+
+@Test func noSquareIsTwoModuloFive() throws {
+    try check(¬∃(0..<5, { x in x * x % 5 == 2 }))
+}
+
+@Test func nonemptyListsHaveALeastElement() throws {
+    try check(∀(lists, { xs in
+        ¬xs.isEmpty ⇒ ∃(xs, { m in ∀(xs, { x in m ≤ x }) ∧ m ∈ xs })
+    }))
+}
+```
+
+- **The body goes inside the brackets of `∀`.** Swift counts `∀` as an operator, so `∀(xs) { … }` does not compile.
+- **Two prefix symbols need brackets between them,** as in `¬(□p)`. Swift reads `¬□` as one operator. `¬∀` and `¬∃` are defined.
+- Reports show values in the order of the closure's parameters. Swift does not reveal their names.
+
+## Equivalence
+
+Two models are equivalent when no sequence of operations leads to a result or an observation that differs. This is one
+test, not one per line: the library mixes the operations into random sequences, runs each on both models, and shrinks
+a sequence that tells them apart.
+
+**`afterAnySequenceOf`** takes what changes the state:
+
+| Step | Meaning |
+| --- | --- |
+| `operation("insert", keys, values) {…} and: {…}` | Does the same to both. Results are compared, if there are any. |
+| `operation("pop", when: {…}) {…} and: {…}` | Is run only where the condition holds. |
+| `combination("merge") {…} and: {…}` | An operation on two versions of each model: the current one and an earlier copy. |
+
+**`observing`** takes what must not differ:
+
+| Observation | Meaning |
+| --- | --- |
+| `query("count") {…} and: {…}` | Compared after every step. |
+| `query("lookup", keys) {…} and: {…}` | With arguments: compared at random points of the sequence. |
+| `comparison("==") {…} and: {…}` | Compares the current version with itself and with every earlier copy, after every step. |
+| `invariant("sorted") {…}` | Must hold for the first model after every step. |
+| `abstraction { a in … }` | Maps the first model to the second. Compared after every step. |
+
+A check with nothing to compare fails: give at least one observation, or a step that returns a result.
+
+**Snapshots are automatic.** The library copies both models at random points, goes on with either copy, and compares
+the old ones again after later steps. That finds missing copy-on-write. Classes have no snapshots.
+
+If both types share a protocol, write each step once:
+
+```swift
+@Test func sortedMapBehavesLikeDictionaryInShort() throws {
+    try check(equivalent(SortedMap(), [Int: Int](), as: (any IntMap).self,
+        afterAnySequenceOf: {
+            operation("insert", keys, .int) { $0[$1] = $2 }
+            operation("delete", keys) { $0[$1] = nil }
+        },
+        observing: {
+            query("lookup", keys) { $0[$1] }
+            query("count") { $0.count }
+        }))
+}
+```
+
+### Conditions
+
+Some calls are not allowed in every state, and in Swift a wrong one usually ends the process. `when` says where an
+operation is allowed:
+
+```swift
+@Test func twoStackQueueBehavesLikeArray() throws {
+    try check(equivalent(TwoStackQueue(), [Int](),
+        afterAnySequenceOf: {
+            operation("enqueue", .int) { $0.enqueue($1) } and: { $0.append($1) }
+            operation("dequeue", when: { !$0.isEmpty }) { $0.dequeue() } and: { $0.removeFirst() }
+        },
+        observing: {
+            query("elements") { $0.elements } and: { $0 }
+        }))
+}
+```
+
+- The condition is judged on the second model, the trusted one, and also gets the arguments: `when: { $0.indices.contains($1) }`.
+- Where it does not hold, the step is skipped. It is judged again in every run, so shrinking and replay skip it too.
+- If the condition of an operation never holds in the whole check, the check fails as vacuous.
+- A query has no condition, since it can return `nil`: `{ $0.last }`.
+
+## Temporal properties
+
+These are in a module of their own, `PropertyTemporal`, so that other tests do not see its names. Add it to the test
+target's dependencies in `Package.swift`, next to `PropertyTesting`, and import both:
+
+```swift
+import PropertyTemporal
+import PropertyTesting
+```
+
+If the compiler says `cannot find operator '□' in scope`, the import is missing.
+
+`runs` describes a system by its operations, and `⊨` says that every run satisfies a formula:
+
+```swift
+var servers: Runs<Server> {
+    runs(of: Server()) {
+        operation("submit") { $0.submit() }
+        operation("serve") { $0.serve() }
+        closing("serve", times: 100) { $0.serve() }
+    }
+}
+
+@Test func waitingRequestsAreServed() throws {
+    let waiting = atom { (s: Server) in !s.waiting.isEmpty }
+    try check(servers ⊨ □(waiting ⇒ ◇(¬waiting)))
+}
+```
+
+| Symbol | Spelled out | Holds in a state if |
+| --- | --- | --- |
+| | `atom { s in … }` | the condition holds for that state |
+| `□p` | `always(p)` | p holds from there on |
+| `◇p` | `eventually(p)` | p holds there or later |
+| `○p` | `next(p)` | there is a next state, and p holds in it |
+| | `p.until(q)` | q holds there or later, and p in every state before that |
+
+`atom` turns a condition on a state into a proposition. Naming it keeps the formula short. The state's type is needed
+there, since nothing else in that line tells Swift. For a single use, `□{ … }`, `◇{ … }` and `○{ … }` take a condition directly.
+
+`operation` and `closing` take a `when` here too. A skipped step adds no state to the run, and `closing` stops at the
+first state where its condition does not hold.
+
+The state must be a value type, because a run keeps a copy of every state.
+
+**Finite runs.** Whether `◇p` can fail depends on whether the run is over:
+
+- With a `closing` step, repeated at the end of every run, a run is **complete**. The formula has its finite-trace
+  meaning (LTLf), so `◇p` is refuted if p has not held by the end. It means "within that many closing steps".
+- Without one, a run is **the start of a longer one**. `□p` can be refuted but not proved, and `◇p` proved but not refuted.
+  An open `◇p` is inconclusive.
+
+## What a result means
+
+Sampling can refute a ∀ but not prove it, and can prove an ∃ but not refute it. A check therefore has one of four verdicts:
+
+| Verdict | Established by | Test |
+| --- | --- | --- |
+| `proved` | a witness for ∃, or every element of a finite domain for ∀ | passes |
+| `notRefuted` | a sampled ∀ with no counterexample found | passes |
+| `notProved` | a sampled ∃ with no witness found | fails as *inconclusive* |
+| `refuted` | a counterexample for ∀, or every element of a finite domain for ∃ | fails |
+
+They are ordered `refuted < notProved < notRefuted < proved`. `∧` and ∀ take the minimum, `∨` and ∃ the maximum, and `¬`
+reverses the order. So `¬∀(…)` cannot pass just because no counterexample was found, and nesting never claims
+more than its parts.
+
+**∃x ∀y is the weak spot of sampling.** The search tries up to 1,000 values of x, and one with no counterexample among the sampled y is
+enough, so luck has many chances. Therefore each candidate x must also withstand 10,000 fresh values of y. A false claim can
+still pass if its counterexamples are rare. In 200 checks of a claim that is false for every x, it passed 0 times when 1 y in 400
+was a counterexample, 3 times at 1 in 1,000, and 199 times at 1 in 2,000. The same goes for ¬∀x ∃y. Give y a
+finite domain, or check exhaustively, where you can.
+
+**`Discard()` restricts the domain.** After `throw Discard()`, the innermost quantifier ranges only over the values that were
+not rejected, and `proved` or `refuted` is about those. Reports count the rejected ones as discards.
+
+Two things fail the check even under a negation:
+
+- **An error thrown by the code under test.** It is shrunk like a counterexample.
+- **Vacuity:** in the whole check, the left side of some `⇒` never held or some ∀ over a collection never had an
+  element, the condition of some operation never held, or more than 10 samples were discarded for each one wanted.
+
+A sampled case where the left side of `⇒` is false is discarded. It never helps a claim to pass, but it can refute one:
+any x where P is false is a counterexample to ∀x. ¬(P → Q).
+
+`proved` assumes that the code under test is deterministic. Passing tests are bounded evidence, not proof.
+
+## Every case up to a bound
+
+`check` normally draws random cases. With `exhaustively`, it tries all of them, up to a limit on the size:
+
+```swift
+@Test func reversingTwiceChangesNothing() throws {
+    try check(∀(lists, { xs in Array(xs.reversed().reversed()) ≡ xs }), exhaustively: Bound(length: 4, values: 5))
+}
+```
+
+This works for every property, also with `equivalent` and `⊨`.
+
+- **`length`** limits arrays and the steps of `equivalent` and `runs`.
+- **`values`** is how many values `.int` and `.int(in:)` take, the simplest first: 0, -1, 1, -2, …
+- Everything else is tried in full: each operation, and each alternative of `element(of:)`, `oneOf` and `bool`.
+
+| Result | Verdict of a ∀ | Test |
+| --- | --- | --- |
+| No counterexample, and the bound left nothing out | `proved` | passes |
+| No counterexample up to the bound, but there are larger cases | `notRefuted` | passes |
+| A counterexample. It has the fewest steps or elements possible, and is the simplest of those | `refuted` | fails |
+| Stopped at the limit of 1,000,000 cases (`Bound(length:values:cases:)`) | none | fails as *incomplete* |
+
+The number of cases grows fast: 20 different steps give 160,000 sequences of length 4. So use few keys and
+values, written out with `element(of:)`. Such a check says nothing about others: a bug that shows only with a key above 2³² cannot be found with `[0, 1]`. Random and exhaustive checks complement each other.
+
+## Generators
+
+`.int`, `.int(in:)`, `.bool`, `.element(of:)`, `.array(of:count:)` and `.oneOf(…)` are built in, and `map` and
+`flatMap` combine them:
+
+```swift
+let lists = Gen.array(of: .int)
+// Few keys, so that they collide. Two draws from `.int` are almost never equal.
+let keys = Gen.int(in: 0...9)
+let dictionaries = Gen.array(of: keys).map { keys in
+    Dictionary(keys.map { ($0, $0) }, uniquingKeysWith: { $1 })
+}
+```
+
+**Make values collide where the property needs it.** With a bug in `readOverWrite` that shows only for `j == k`, `keys`
+found it in 20 of 20 runs. Drawing the keys from `.int` missed it in 13 of 20.
+
+A custom generator draws numbers from a `Source`, with 0 for the simplest choice. An exhaustive check tries every number
+up to the one you give, so use `.int` for large ranges. Throw `Discard()` to reject a case.
+
+```swift
+Gen { source in
+    let digits = try source.choose(upTo: 9)
+    return "even: \(digits * 2)"
+}
+```
+
+The library records these numbers. It shrinks the recording and runs the generator again, so every generator shrinks,
+and shrunk values keep the generator's invariants.
+
+## Running
+
+```swift
+try check(property)                                  // 1,000 cases, random seed
+try check(property, seed: 42, cases: 100_000)        // repeat a run, or run longer
+try check(property, replaying: [1, 1, 1, 0, 0])      // only the counterexample from a report
+try check(property, exhaustively: Bound(length: 4, values: 3))   // every case up to a bound
+```
+
+`check` throws, which ends the test. `expect`, from `PropertyExpectations`, takes the same arguments, but records an issue at
+its line and goes on.
+
+- **Search order.** Neighbouring quantifiers of the same kind share samples: ∀x ∀y tries 1,000 pairs. Alternating
+  sampled ones start a new search for each value, so ∀x ∃y can cost 1,000 × 1,000 evaluations, and ∃x ∀y up to 1,000 × 11,000.
+- **Shrinking** prefers shorter recordings, then smaller numbers, and stops at a local minimum. An inconclusive
+  result is not shrunk, since it is not a counterexample. An exhaustive check does not need to shrink.
+- **A seed** repeats a run only with the same version of the library.
+
+## Swift pitfalls
+
+- **Traps end the process.** An index out of range, an overflow or a forced `nil` cannot be caught, so there is no
+  report. Pass a fixed `seed` to find the case again, and use `when` for operations that are not always allowed.
+- **Generate values, not objects.** A report describes the values after the body has run, so a mutated class
+  instance shows its final state.
+- **Generators must depend only on their source.** `Int.random(in:)`, or the order of a `Set` or `Dictionary`,
+  which differs between processes, breaks replay. In a query, sort before you compare.
+- **A live copy hides in-place mutation.** `isKnownUniquelyReferenced` is false while a copy exists. `equivalent` keeps none
+  until a snapshot, so both paths of copy-on-write run. `runs` keeps every state, so there the in-place path never does.
+- **Shared generators can be global `let`s,** because `Gen` is `Sendable`. Closures passed to `map` can then only
+  capture `Sendable` values. `Property` and `Runs` are not `Sendable`: use a computed `var` or a function.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `Sources/PropertyTesting` | The library. Read `Symbols`, `Verdict` and `Evaluator` first. |
+| `Sources/PropertyTemporal` | Temporal logic: `□ ◇ ○ ⊨`, `until`, `atom` and `runs`. |
+| `Sources/PropertyExpectations` | `expect`, the only part that imports Testing. |
+| `Examples/Properties`, `Examples/Temporal` | The examples above, run as tests. |
