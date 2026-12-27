@@ -23,6 +23,11 @@ let package = Package(
             name: "PropertyTemporalTests", dependencies: ["PropertyTemporal", "PropertyTesting"]),
         .testTarget(name: "TemporalExamples", dependencies: ["PropertyTemporal"], path: "Examples/Temporal"),
         .testTarget(name: "PropertyExamples", dependencies: ["PropertyTesting"], path: "Examples/Properties"),
+        // The example at the top of the README.
+        .target(name: "RingQueue", path: "Examples/RingQueue"),
+        .testTarget(
+            name: "RingQueueTests", dependencies: ["PropertyTesting", "RingQueue"],
+            path: "Examples/RingQueueTests"),
         // A larger example. The library must not depend on it.
         .target(name: "PatriciaTree", path: "Examples/PatriciaTree"),
         .testTarget(
