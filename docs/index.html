@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400;600&family=Sofia+Sans+Condensed:wght@800&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#17110e,#f6efeb);--soft:light-dark(#5d524c,#b9aaa2);
---code:light-dark(#f6f2ef,#1e1714);--line:light-dark(#e2d9d3,#3a2e29);--hot:#ff4a1c;--word:light-dark(#b32c06,#ff8a66);--str:light-dark(#1c6350,#7fd1b6)}
+--code:light-dark(#f6f2ef,#1e1714);--line:light-dark(#e2d9d3,#3a2e29);--hot:#ff4a1c;--panel:light-dark(#17110e,#241a16);--word:light-dark(#b32c06,#ff8a66);--str:light-dark(#1c6350,#7fd1b6)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:24px}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
@@ -25,12 +25,12 @@ a:focus-visible,pre:focus-visible{outline:3px solid var(--hot);outline-offset:2p
 .say{display:grid;gap:24px;align-content:center;justify-items:start;padding:48px clamp(20px,4vw,64px) 48px max(5vw,16px)}
 .go{display:flex;flex-wrap:wrap;gap:12px}.go a{padding:11px 20px;border:2px solid var(--ink);text-decoration:none;font-weight:600}
 .go a:first-child{background:var(--ink);color:var(--bg)}
-.run{background:var(--hot);color:#17110e;display:grid;align-content:center;padding:40px clamp(16px,4vw,56px)}
-.run caption{text-align:start;font-weight:600;font-size:19px;padding-bottom:14px}.run th,.run td{border-color:#17110e40;padding:8px 14px 8px 0;vertical-align:middle}
+.run{background:var(--panel);color:#f6efeb;display:grid;align-content:center;padding:40px clamp(16px,4vw,56px)}
+.run caption{text-align:start;font-weight:600;font-size:19px;padding-bottom:14px}.run th,.run td{border-color:#ffffff24;padding:8px 14px 8px 0;vertical-align:middle}
 .run tbody th{font:14px "JetBrains Mono",ui-monospace,Menlo,monospace;white-space:nowrap}.run td{white-space:nowrap}
-.run i{display:inline-block;width:29px;margin-right:3px;text-align:center;background:#fff;font:600 14px/29px "JetBrains Mono",ui-monospace,Menlo,monospace}
-.run .last>*{border-bottom:0;padding-top:14px}.run .last i.odd{background:#17110e;color:#fff}
-.field{background:var(--hot);position:relative;height:340px}.field svg{position:absolute;inset:0;width:100%;height:100%}
+.run i{display:inline-block;width:29px;margin-right:3px;text-align:center;background:#ffffff1f;font:600 14px/29px "JetBrains Mono",ui-monospace,Menlo,monospace}
+.run .last>*{border-bottom:0;padding-top:14px}.run .last i.odd{background:#c8350c;color:#fff}
+.field{background:var(--panel);position:relative;height:340px}.field svg{position:absolute;inset:0;width:100%;height:100%}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}.two>div{display:grid;gap:14px}
 pre{margin:0;padding:18px 20px;background:var(--code);overflow-x:auto;font:14px/1.6 "JetBrains Mono",ui-monospace,Menlo,monospace;font-variant-ligatures:none}
 code{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.88em}pre code{font-size:inherit}
@@ -38,8 +38,7 @@ pre.report{white-space:pre-wrap;overflow-wrap:break-word;background:#17110e;colo
 .k{color:var(--word)}.s{color:var(--str)}
 .steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}.steps li{border-top:4px solid var(--ink);padding-top:12px}
 .steps b{display:block;font-size:19px}
-.hot{background:var(--hot);color:#17110e}.hot a{text-decoration-color:#17110e}
-.hot table{color:inherit}.hot td,.hot th{border-color:#17110e55}
+.tint{background:var(--code)}.tint pre{background:var(--bg)}
 .wrap{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:start;vertical-align:top;padding:11px 20px 11px 0;border-bottom:1px solid var(--line)}
 section.band+section.kind{border-top:1px solid var(--line)}
 .note{color:var(--soft)}ul{margin:0;padding-left:20px;max-width:66ch;display:grid;gap:8px}
@@ -118,7 +117,7 @@ section.band+section.kind{border-top:1px solid var(--line)}
 <section class="band kind" id="compare"><div class="in">
   <h2>New to property tests? One function, tested two ways</h2>
   <p>A unit test checks an input you thought of. A property test states a rule, and the library tries it on a thousand inputs you didn't think of. "Behaves like an <code>Array</code>" is one such rule. Here is a simpler one.</p>
-  <div class="field"><svg id="field" role="img" aria-label="Illustration: two large dots are unit tests. A thousand small dots are the inputs of a property test, and some of them land in a dark patch, the bug, that both unit tests miss."></svg></div>
+  <div class="field"><svg id="field" role="img" aria-label="Illustration: two large dots are unit tests. A thousand small dots are the inputs of a property test, and some of them land in an orange patch, the bug, that both unit tests miss."></svg></div>
   <p>This function writes one line of a CSV file. A field that contains a comma goes in quotes.</p>
   <pre data-check="code"><code>func csvLine(_ fields: [String]) -> String {
     fields.map { $0.contains(",") ? "\"\($0)\"" : $0 }.joined(separator: ",")
@@ -155,7 +154,7 @@ let rows = Gen.array(of: text, count: 1...5)</code></pre>
   <p><b>Keep your unit tests.</b> They are the clearest way to show what one call should do, and to pin down a bug once you know it. Add a property where there are more cases than you can list.</p>
 </div></section>
 
-<section class="band hot"><div class="in">
+<section class="band tint"><div class="in">
   <h2>You already know some rules</h2>
   <p>You don't need a full specification. One of these often fits:</p>
   <div class="wrap"><table>
@@ -240,16 +239,16 @@ let rows = Gen.array(of: text, count: 1...5)</code></pre>
   <p class="note">You also have <code>next</code> and <code>until</code>. The events run one after another on a value type, so this tests your logic under many orders of events. It does not run threads or tasks.</p>
 </div></section>
 
-<section class="band hot" id="start"><div class="in">
+<section class="band tint" id="start"><div class="in">
   <h2>Write your first property</h2>
   <div class="two">
     <div><p>Add the package, and the product to your test target:</p>
-<pre data-check="none" style="color:var(--ink)"><code>.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.1.0")
+<pre data-check="none"><code>.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.1.0")
 
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")</code></pre>
     <p>Rules about time are in a second product, <code>PropertyTemporal</code>.</p></div>
     <div><p>Then put a rule in an ordinary test:</p>
-<pre data-check="code" style="color:var(--ink)"><code>import PropertyTesting
+<pre data-check="code"><code>import PropertyTesting
 import Testing
 
 @Test func removingDuplicatesTwiceChangesNothing() throws {
@@ -260,7 +259,7 @@ import Testing
 }</code></pre></div>
   </div>
   <p>Do you prefer logic notation? Every rule can also be written in symbols:</p>
-<pre data-check="code" style="color:var(--ink)"><code>try check(∀(rows, { row in parseCSV(csvLine(row)) ≡ row }))
+<pre data-check="code"><code>try check(∀(rows, { row in parseCSV(csvLine(row)) ≡ row }))
 </code></pre>
   <p>The <a href="https://github.com/ExcitedSpider/Swift-Property-Testing#readme">README</a> is the full reference.</p>
 </div></section>
@@ -284,18 +283,18 @@ import Testing
     const w = box.clientWidth, h = box.clientHeight, r = Math.min(w, h) * .17, bx = w * .66, by = h * .6;
     let seed = 7;
     const next = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    let out = `<circle cx="${bx}" cy="${by}" r="${r}" fill="#17110e"/>`;
+    let out = `<circle cx="${bx}" cy="${by}" r="${r}" fill="#ff4a1c"/>`;
     for (let i = 0; i < 1000; i++) {
       const x = next() * w, y = next() * h;
       const hit = Math.hypot(x - bx, y - by) < r;
-      out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${hit ? 3.4 : 2.2}" fill="#fff" opacity="${hit ? 1 : .75}"/>`;
+      out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${hit ? 3.4 : 2.2}" fill="#fff" opacity="${hit ? 1 : .55}"/>`;
     }
     const label = (x, y, text, anchor = 'start') => {
       const width = text.length * 8.6 + 20, left = anchor === 'end' ? x - width : x;
       out += `<rect x="${left}" y="${y - 21}" width="${width}" height="30" fill="#fff"/><text x="${left + 10}" y="${y}" fill="#17110e" font-size="16" font-weight="600">${text}</text>`;
     };
     for (const [x, y, text] of [[.16, .2, 'a unit test'], [.24, .8, 'another one']]) {
-      out += `<circle cx="${w * x}" cy="${h * y}" r="13" fill="#17110e" stroke="#fff" stroke-width="4"/>`;
+      out += `<circle cx="${w * x}" cy="${h * y}" r="13" fill="#fff" stroke="#fff" stroke-width="4"/>`;
       label(w * x + 24, h * y + 6, text);
     }
     label(bx + r * .75, by - r - 12, 'the bug', w < 500 ? 'end' : 'start');
