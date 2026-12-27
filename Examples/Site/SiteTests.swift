@@ -11,13 +11,13 @@ private func read(_ path: String) throws -> String {
     try String(contentsOf: package.appendingPathComponent(path), encoding: .utf8)
 }
 
-/// Lines without indentation, blank lines, and what differs for a test that must fail:
+/// Lines without indentation, comments, blank lines, and what differs for a test that must fail:
 /// there it is not marked as a test, and takes a seed.
 private func normalized(_ text: String) -> String {
     var text = text
     for part in ["@Test ", "seed: UInt64", ", seed: seed"] { text = text.replacingOccurrences(of: part, with: "") }
     return "\n" + text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        .filter { !$0.isEmpty }.joined(separator: "\n") + "\n"
+        .filter { !$0.isEmpty && !$0.hasPrefix("//") }.joined(separator: "\n") + "\n"
 }
 
 private func contains(_ text: String, _ part: String) -> Bool { normalized(text).contains(normalized(part)) }
@@ -60,6 +60,7 @@ private func websiteReports() throws -> [String] {
         report { _ in
             try check(behavesLikeArray(planting: .growsWithoutUnwrapping), exhaustively: Bound(length: 7, values: 2))
         },
+        report(fourLitersAreImpossible),
         report(FirstCSV().readsBackWhatItWrote),
         report(SoftTheme().everyBackgroundHasAReadableTextColor),
         report(FirstSearch().settlesOnWhatWasTyped),

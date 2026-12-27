@@ -48,6 +48,27 @@ You can state three kinds of rule:
 | [values](#formulas) | On **every** background, **there is** a text color that is readable. |
 | [what happens over time](#temporal-properties) | However the responses arrive, the search screen **eventually** shows the results for what was typed. |
 
+They combine. This is a theorem about the puzzle with [two jugs](Examples/Site/Jugs.swift) and a tap: if their sizes
+have no common factor, you can measure every amount up to the larger one.
+
+```swift
+var coprimeJugsMeasureEverything: Property {
+    ∀(1...5, { a in ∀(1...5, { b in
+        ¬∃(2...5, { d in a % d == 0 ∧ b % d == 0 }) ⇒
+            ∀(0...max(a, b), { goal in
+                ¬(jugs(a, b) ⊨ □(¬measured(goal)))
+            })
+    }) })
+}
+
+@Test func theTheoremHolds() throws {
+    try check(coprimeJugsMeasureEverything, cases: 100_000)
+}
+```
+
+The last line of the formula says that not every run always misses the goal, so some run reaches it. For these sizes the
+theorem is [proved](#what-a-result-means), not only tested.
+
 It needs Swift 6 and has no third-party dependencies.
 
 > **Status:** 0.1.0 is the first version. The API may still change before 1.0.
