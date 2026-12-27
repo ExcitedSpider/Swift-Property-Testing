@@ -8,6 +8,7 @@ public struct Bound: Sendable {
     /// The check fails when it needs more cases than this.
     public let cases: Int
 
+    /// Every case with sequences up to `length`, and `values` values for each number.
     public init(length: Int, values: Int, cases: Int = 1_000_000) {
         precondition(length >= 0 && values > 0 && cases > 0)
         (self.length, self.values, self.cases) = (length, values, cases)

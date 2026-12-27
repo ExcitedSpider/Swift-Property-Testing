@@ -1,6 +1,7 @@
 /// Throws a `PropertyFailure` unless the verdict on `property` passes.
 ///
 /// - Parameters:
+///   - property: What should be true.
 ///   - seed: Repeats an earlier run. Random by default, and always in the report.
 ///   - cases: How many samples each search tries.
 ///   - recording: Repeats only the counterexample with this recording, from a report.
@@ -24,6 +25,8 @@ public func check(_ property: some Proposition, exhaustively bound: Bound) throw
     if !report.passes { throw PropertyFailure(report: report) }
 }
 
+/// What a failed check throws. Its description is the report: the verdict, the shrunk counterexample and how
+/// to repeat it.
 public struct PropertyFailure: Error, CustomStringConvertible {
     package let report: Report
     public var description: String { report.description }

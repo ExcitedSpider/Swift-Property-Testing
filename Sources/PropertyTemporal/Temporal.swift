@@ -93,26 +93,40 @@ private func states<S>(_ run: Suffix<S>, _ symbol: String, isComplete: Bool, _ p
 
 // MARK: - Notation
 
+/// □p: p holds from here on, like `always(p)`.
 public prefix func □ <S>(_ p: Temporal<S>) -> Temporal<S> { always(p) }
+/// □p: p holds from here on, like `always(p)`.
 public prefix func □ <S>(_ p: @escaping (S) throws -> Bool) -> Temporal<S> { always(atom(p)) }
+/// ◇p: p holds here or later, like `eventually(p)`.
 public prefix func ◇ <S>(_ p: Temporal<S>) -> Temporal<S> { eventually(p) }
+/// ◇p: p holds here or later, like `eventually(p)`.
 public prefix func ◇ <S>(_ p: @escaping (S) throws -> Bool) -> Temporal<S> { eventually(atom(p)) }
+/// ○p: there is a next state, and p holds there, like `next(p)`.
 public prefix func ○ <S>(_ p: Temporal<S>) -> Temporal<S> { next(p) }
+/// ○p: there is a next state, and p holds there, like `next(p)`.
 public prefix func ○ <S>(_ p: @escaping (S) throws -> Bool) -> Temporal<S> { next(atom(p)) }
 
+/// Not p.
 public prefix func ¬ <S>(_ p: Temporal<S>) -> Temporal<S> { Temporal { .not(try p.formula($0)) } }
+/// Not p, like `¬p`.
 public prefix func ! <S>(_ p: Temporal<S>) -> Temporal<S> { ¬p }
+/// p and q.
 public func ∧ <S>(p: Temporal<S>, q: Temporal<S>) -> Temporal<S> {
     Temporal { run in .and(try p.formula(run)) { try q.formula(run) } }
 }
+/// p and q, like `p ∧ q`.
 public func && <S>(p: Temporal<S>, q: Temporal<S>) -> Temporal<S> { p ∧ q }
+/// p or q.
 public func ∨ <S>(p: Temporal<S>, q: Temporal<S>) -> Temporal<S> {
     Temporal { run in .or(try p.formula(run)) { try q.formula(run) } }
 }
+/// p or q, like `p ∨ q`.
 public func || <S>(p: Temporal<S>, q: Temporal<S>) -> Temporal<S> { p ∨ q }
+/// p implies q.
 public func ⇒ <S>(p: Temporal<S>, q: Temporal<S>) -> Temporal<S> {
     Temporal { run in .implies(try p.formula(run)) { try q.formula(run) } }
 }
+/// p implies q, like `p ⇒ q`.
 public func ==> <S>(p: Temporal<S>, q: Temporal<S>) -> Temporal<S> { p ⇒ q }
 
 // MARK: - Runs

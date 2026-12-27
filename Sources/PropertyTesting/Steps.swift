@@ -2,12 +2,19 @@
 /// Collects the elements in the braces of `equivalent` and `runs`.
 @resultBuilder
 public enum Steps<Step> {
+    /// One element.
     public static func buildExpression(_ step: Step) -> [Step] { [step] }
+    /// Elements one after another.
     public static func buildBlock(_ steps: [Step]...) -> [Step] { steps.flatMap { $0 } }
+    /// An `if` without `else`.
     public static func buildOptional(_ steps: [Step]?) -> [Step] { steps ?? [] }
+    /// A branch of `if` and `else`, or of `switch`.
     public static func buildEither(first steps: [Step]) -> [Step] { steps }
+    /// A branch of `if` and `else`, or of `switch`.
     public static func buildEither(second steps: [Step]) -> [Step] { steps }
+    /// A `for` loop.
     public static func buildArray(_ steps: [[Step]]) -> [Step] { steps.flatMap { $0 } }
+    /// An `if #available`.
     public static func buildLimitedAvailability(_ steps: [Step]) -> [Step] { steps }
 }
 

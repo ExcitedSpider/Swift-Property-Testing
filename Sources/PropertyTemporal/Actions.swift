@@ -8,7 +8,14 @@ struct Move<S> {
     let run: (inout S) throws -> Void
 }
 
-/// An operation on one system. Build it with `operation`.
+/// An operation on one system. Build it with `operation` or `closing`.
+///
+/// - `when`: a condition on the state and the arguments. A step where it does not hold is
+///   skipped: the run goes on from the same state, and does not count it twice.
+/// - `weight`: how often the operation is drawn, relative to the others. The default is 1.
+/// - `from`: gives values for the first argument, from the state just before the step. They
+///   are sorted; if they cannot be, give an array in an order that is always the same. If
+///   there are none, the step is skipped.
 public struct Action<S> {
     let name: String
     /// How often it is drawn, relative to the others.
@@ -37,22 +44,18 @@ extension Action {
     }
 }
 
-/// When `condition` is given, a step in a state where it does not hold is skipped:
-/// the run goes on from the same state, and does not count it twice. An operation with
-/// `weight: 5` is drawn five times as often as one without.
-///
-/// With `from`, the first argument is one of the values that it gives for the state just
-/// before the step. They are sorted; if they cannot be, give an array in an order that is
-/// always the same. If there are none, the step is skipped.
+/// An operation without arguments. See ``Action``.
 public func operation<S>(
     _ name: String, weight: Int = 1, when condition: ((S) throws -> Bool)? = nil, _ run: @escaping (inout S) throws -> Void
 ) -> Action<S> {
     Action(name, .none(), weight: weight, when: condition.map { holds in { s, _ in try holds(s) } }) { s, _ in try run(&s) }
 }
+/// An operation, with a generated argument. See ``Action``.
 public func operation<S, K>(
     _ name: String, _ k: Gen<K>, weight: Int = 1, when condition: ((S, K) throws -> Bool)? = nil,
     _ run: @escaping (inout S, K) throws -> Void
 ) -> Action<S> { Action(name, .generated(k), weight: weight, when: condition, run) }
+/// An operation, with two generated arguments. See ``Action``.
 public func operation<S, K, V>(
     _ name: String, _ k: Gen<K>, _ v: Gen<V>, weight: Int = 1, when condition: ((S, K, V) throws -> Bool)? = nil,
     _ run: @escaping (inout S, K, V) throws -> Void
@@ -61,10 +64,12 @@ public func operation<S, K, V>(
         try run(&$0, $1.0, $1.1)
     }
 }
+/// An operation, with an argument picked from the state. See ``Action``.
 public func operation<S, C: Sequence>(
     _ name: String, from candidates: @escaping (S) throws -> C, weight: Int = 1,
     when condition: ((S, C.Element) throws -> Bool)? = nil, _ run: @escaping (inout S, C.Element) throws -> Void
 ) -> Action<S> { Action(name, .picked(candidates), weight: weight, when: condition, run) }
+/// An operation, with an argument picked from the state and a generated one. See ``Action``.
 public func operation<S, C: Sequence, V>(
     _ name: String, from candidates: @escaping (S) throws -> C, _ v: Gen<V>, weight: Int = 1,
     when condition: ((S, C.Element, V) throws -> Bool)? = nil, _ run: @escaping (inout S, C.Element, V) throws -> Void
