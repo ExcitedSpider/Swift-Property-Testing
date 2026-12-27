@@ -38,7 +38,7 @@ pre.report{white-space:pre-wrap;overflow-wrap:break-word;background:#17110e;colo
 .k{color:var(--word)}.s{color:var(--str)}
 .steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}.steps li{border-top:4px solid var(--ink);padding-top:12px}
 .steps b{display:block;font-size:19px}
-.tint{background:var(--code)}.tint pre{background:var(--bg)}
+.tint{background:var(--code)}.tint pre:not(.report){background:var(--bg)}
 .wrap{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:start;vertical-align:top;padding:11px 20px 11px 0;border-bottom:1px solid var(--line)}
 section.band+section.kind{border-top:1px solid var(--line)}
 .note{color:var(--soft)}ul{margin:0;padding-left:20px;max-width:66ch;display:grid;gap:8px}
@@ -112,6 +112,35 @@ section.band+section.kind{border-top:1px solid var(--line)}
 <pre class="report" data-check="report"><code>  every case up to length 7 with 2 values, 96219 cases, 0 discards
   no simpler case within these limits fails</code></pre>
   <p>This tries up to seven steps, appending only 0 and −1. For the lost element, the report now ends by saying that nothing simpler fails. With a limit of 6 the check passes, because this bug needs seven calls. A pass covers everything within the limit and nothing beyond it, and the number of cases grows fast.</p>
+</div></section>
+
+<section class="band tint" id="puzzle"><div class="in">
+  <h2>Or solve a puzzle with it</h2>
+  <p>You have a 3 liter jug, a 5 liter jug and a tap. Can you measure exactly 4 liters? Claim that you can't:</p>
+<pre data-check="code"><code>@Test func fourLitersAreImpossible() throws {
+    try check(jugs(3, 5) ⊨ □(¬measured(4)), exhaustively: Bound(length: 6, values: 1))
+}</code></pre>
+  <p>This reads: in every run with these jugs (⊨), it is always (□) the case that 4 liters are not (¬) measured. The library disagrees, and its counterexample is the solution:</p>
+<pre class="report" data-check="report"><code>refuted
+  ∀ fails for fillRight(); pourRightIntoLeft(); emptyLeft(); pourRightIntoLeft(); fillRight(); pourRightIntoLeft()
+    □ fails for state 6: Jugs(sizes: (left: 3, right: 5), left: 3, right: 4)
+  every case up to length 6 with 1 value, 24211 cases, 0 discards
+  no simpler case within these limits fails</code></pre>
+  <p>Six steps, and none shorter works. When does it work in general? The textbook answer is a theorem: if the two sizes have no common factor, you can measure every amount up to the larger one. You can write that down too, with quantifiers, logic and time in one formula:</p>
+<pre data-check="code"><code>var coprimeJugsMeasureEverything: Property {
+    ∀(1...5, { a in ∀(1...5, { b in
+        ¬∃(2...5, { d in a % d == 0 ∧ b % d == 0 }) ⇒
+            ∀(0...max(a, b), { goal in
+                ¬(jugs(a, b) ⊨ □(¬measured(goal)))
+            })
+    }) })
+}
+
+@Test func theTheoremHolds() throws {
+    try check(coprimeJugsMeasureEverything, cases: 100_000)
+}</code></pre>
+  <p>For every (∀) two sizes up to 5: if there is no (¬∃) common factor, then (⇒) for every goal, it is not true that every run always misses it. So some run reaches it.</p>
+  <p>This one is <b>proved</b> for these sizes, not only tested. All sizes and goals are tried, and one run that reaches the goal is enough for each. Leave out the condition about the common factor, and the check fails at two jugs of 2, which never measure 1. The jugs themselves are <a href="https://github.com/ExcitedSpider/Swift-Property-Testing/blob/main/Examples/Site/Jugs.swift">a small struct with six operations</a>.</p>
 </div></section>
 
 <section class="band kind" id="compare"><div class="in">
