@@ -1,49 +1,86 @@
 # swift-property-testing
 
-Write what should be true, as a formula. The library looks for a counterexample and shrinks it.
+**Check that your data structure behaves exactly like a simple one you trust.**
+
+Your queue should behave like an `Array`, and your sorted map like a `Dictionary`. Say so in one test. The library then tries
+long random mixes of calls on both, and if they ever disagree, it gives you a short list of calls that shows it.
+
+Use it when the clever version is hard to trust by reading: code that you optimized, or code that an AI agent wrote.
+
+## A bug that ordinary tests miss
+
+[`RingQueue`](Examples/RingQueue/RingQueue.swift) is a queue in a circular buffer that doubles when it is full. It has
+[four unit tests](Examples/RingQueueTests/RingQueueTests.swift): order is kept over 100 elements, the buffer wraps
+around, an empty queue returns `nil`, and copies are independent. We planted this bug in it:
 
 ```swift
-@Test func readOverWrite() throws {
-    try check(∀(dictionaries, keys, keys, .int, { d, k, j, v in
-        var updated = d
-        updated[k] = v
-        return updated[j] ≡ (j == k ? v : d[j])
-    }))
+private func grow() {
+    storage.slots += Array(repeating: 0, count: storage.slots.count)
 }
 ```
 
-Or say that two data structures behave the same:
+All four tests still pass, and they run every line of the type. This test fails:
 
 ```swift
-@Test func sortedMapBehavesLikeDictionary() throws {
-    try check(equivalent(SortedMap(), [Int: Int](),
+@Test func queueBehavesLikeArray() throws {
+    try check(equivalent(RingQueue(), [Int](),
         afterAnySequenceOf: {
-            operation("insert", keys, .int) { $0[$1] = $2 } and: { $0[$1] = $2 }
-            operation("delete", keys) { $0[$1] = nil } and: { $0[$1] = nil }
+            operation("append", .int) { $0.append($1) } and: { $0.append($1) }
+            operation("popFirst") { $0.popFirst() } and: { $0.isEmpty ? nil : $0.removeFirst() }
         },
         observing: {
-            query("lookup", keys) { $0[$1] } and: { $0[$1] }
-            query("count") { $0.count } and: { $0.count }
-            invariant("sorted") { map in
-                zip(map.entries, map.entries.dropFirst()).allSatisfy { $0.key < $1.key }
-            }
+            query("elements") { $0.elements } and: { $0 }
         }))
 }
 ```
 
-A failure names the shortest input it found. Here `SortedMap` has a planted bug: its setter looks for the key in the
-wrong place.
-
 ```text
 refuted
-  ∀ fails for insert(0, 0); delete(0)
-    count differs
-      left:  1
-      right: 0
-  seed 1, 1 cases, 0 discards
-  shrunk from 38 to 8 choices in 621 runs
-  replaying: [1, 0, 0, 0, 1, 1, 0, 0]
+  ∀ fails for append(0); append(0); append(0); append(0); popFirst(); append(-1); append(0)
+    elements differs
+      left:  [0, 0, 0, 0, 0]
+      right: [0, 0, 0, -1, 0]
+  seed 1, 20 cases, 0 discards
+  shrunk from 144 to 21 choices in 6764 runs
+  replaying: [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0]
 ```
+
+Those seven calls are the bug: fill the buffer, wrap around, then grow. The `-1` is lost, because growing did not move the
+wrapped elements. The unit tests grow and wrap, but never both at once.
+
+**The same test finds a second bug, one that is special to Swift.** Let `popFirst` forget to copy its storage when
+another copy of the queue shares it. The four unit tests pass again, since they change a copy only with `append`. You do not have
+to think of that case, because the library takes copies by itself and checks that they stay as they were:
+
+```text
+  ∀ fails for append(0); snapshot; popFirst()
+    elements of snapshot 1 differs
+      left:  []
+      right: [0]
+```
+
+A test that passes is evidence, not a proof: it tried 1,000 random sequences, not all of them.
+
+## Where it helps
+
+| You have | Compare it with |
+| --- | --- |
+| a queue, cache, tree or sorted map | an `Array` or `Dictionary` that does the same slowly |
+| a struct with copy-on-write | the same; copies are checked without extra code |
+| a function you made faster | the old version, or a simple one |
+| no simple version | a rule, such as "decoding what you encoded gives it back" |
+
+For a function, one line is enough:
+
+```swift
+@Test func mergeSortBehavesLikeSorted() throws {
+    try check(forAll(Gen.array(of: .int)) { xs in equal(mergeSort(xs), xs.sorted()) })
+}
+```
+
+It helps less with views, network calls and other code that has no simple version to compare with. It does not test `async`
+code. If the tested code crashes, the test process ends without a report ([more](#swift-pitfalls)).
+[Other libraries](#other-libraries) cover some of this.
 
 It needs Swift 6 and has no third-party dependencies.
 
@@ -62,6 +99,18 @@ It needs Swift 6 and has no third-party dependencies.
 Add `PropertyTemporal` for temporal logic, and `PropertyExpectations` for `expect`, in the same way.
 
 ## Formulas
+
+Write what should be true, as a formula. The library looks for a counterexample and shrinks it.
+
+```swift
+@Test func readOverWrite() throws {
+    try check(∀(dictionaries, keys, keys, .int, { d, k, j, v in
+        var updated = d
+        updated[k] = v
+        return updated[j] ≡ (j == k ? v : d[j])
+    }))
+}
+```
 
 | Logic | Symbol | Spelled out |
 | --- | --- | --- |
@@ -104,6 +153,23 @@ From tightest to loosest: `¬`, relations, `∧`, `∨`, `⇒`. Implication grou
 Two models are equivalent when no sequence of operations leads to a result or an observation that differs. This is one
 test, not one per line: the library mixes the operations into random sequences, runs each on both models, and shrinks
 a sequence that tells them apart.
+
+```swift
+@Test func sortedMapBehavesLikeDictionary() throws {
+    try check(equivalent(SortedMap(), [Int: Int](),
+        afterAnySequenceOf: {
+            operation("insert", keys, .int) { $0[$1] = $2 } and: { $0[$1] = $2 }
+            operation("delete", keys) { $0[$1] = nil } and: { $0[$1] = nil }
+        },
+        observing: {
+            query("lookup", keys) { $0[$1] } and: { $0[$1] }
+            query("count") { $0.count } and: { $0.count }
+            invariant("sorted") { map in
+                zip(map.entries, map.entries.dropFirst()).allSatisfy { $0.key < $1.key }
+            }
+        }))
+}
+```
 
 **`afterAnySequenceOf`** takes what changes the state:
 
@@ -341,6 +407,22 @@ its line and goes on.
 - **Shared generators can be global `let`s,** because `Gen` is `Sendable`. Closures passed to `map` can then only
   capture `Sendable` values. `Property` and `Runs` are not `Sendable`: use a computed `var` or a function.
 
+## Other libraries
+
+Swift has several property-testing libraries. This is what their public pages said in late 2026; we have not
+benchmarked them.
+
+| Library | Consider it if you want |
+| --- | --- |
+| [Exhaust](https://github.com/nesevis/exhaust) | concurrency testing, coverage-guided fuzzing, and tests of state machines. Needs Swift 6.4. |
+| [swift-property-based](https://github.com/x-sheep/swift-property-based) | properties of single values in Swift Testing, on many platforms. Needs Swift 6.2 for full support. |
+| [SwiftCheck](https://github.com/typelift/SwiftCheck) | the long-established one, close to Haskell's QuickCheck. Its last release, 0.12.0, is from 2019. |
+| [PropertyTestingKit](https://github.com/doordash-oss/PropertyTestingKit) | coverage-guided fuzzing on macOS 26 or iOS 26. |
+| [SwiftQC](https://github.com/Aristide021/SwiftQC), [swift-test-kit](https://github.com/swift-developer-tools/swift-test-kit) | tests of stateful code as part of a larger toolkit. |
+
+Choose this one to compare a type with a simple model in one short test, with copies checked for you. It also runs on
+Swift 6.0, has no dependencies, can try [every case up to a bound](#every-case-up-to-a-bound), and is small enough to read.
+
 ## Layout
 
 | Path | Contents |
@@ -348,7 +430,8 @@ its line and goes on.
 | `Sources/PropertyTesting` | The library. Read `Symbols`, `Verdict` and `Evaluator` first. |
 | `Sources/PropertyTemporal` | Temporal logic: `□ ◇ ○ ⊨`, `until`, `atom` and `runs`. |
 | `Sources/PropertyExpectations` | `expect`, the only part that imports Testing. |
-| `Examples/Properties`, `Examples/Temporal` | The examples above, run as tests. |
+| `Examples/RingQueue`, `Examples/RingQueueTests` | The queue at the top, its unit tests, and the two planted bugs. |
+| `Examples/Properties`, `Examples/Temporal` | The other examples above, run as tests. |
 | `Examples/PatriciaTree`, `Examples/PatriciaTreeTests` | A larger example: a persistent Patricia tree against `Dictionary`, and ten planted bugs that the test must find. |
 
 ## License

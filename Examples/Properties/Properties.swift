@@ -9,6 +9,21 @@ let dictionaries = Gen.array(of: keys).map { keys in
     Dictionary(keys.map { ($0, $0) }, uniquingKeysWith: { $1 })
 }
 
+func mergeSort(_ xs: [Int]) -> [Int] {
+    guard xs.count > 1 else { return xs }
+    var left = mergeSort(Array(xs[..<(xs.count / 2)]))[...]
+    var right = mergeSort(Array(xs[(xs.count / 2)...]))[...]
+    var merged: [Int] = []
+    while let l = left.first, let r = right.first {
+        merged.append(l <= r ? left.removeFirst() : right.removeFirst())
+    }
+    return merged + left + right
+}
+
+@Test func mergeSortBehavesLikeSorted() throws {
+    try check(forAll(Gen.array(of: .int)) { xs in equal(mergeSort(xs), xs.sorted()) })
+}
+
 @Test func readOverWrite() throws {
     try check(∀(dictionaries, keys, keys, .int, { d, k, j, v in
         var updated = d
