@@ -40,13 +40,21 @@ private let bugs: [RingQueue.Bug?] = [nil, .growsWithoutUnwrapping, .popsFromSha
     }
 }
 
-@Test func queueBehavesLikeArray() throws {
-    try check(equivalent(RingQueue(), [Int](),
+var behavesLikeArray: Property {
+    equivalent(RingQueue(), [Int](),
         afterAnySequenceOf: {
             operation("append", .int) { $0.append($1) } and: { $0.append($1) }
             operation("popFirst") { $0.popFirst() } and: { $0.isEmpty ? nil : $0.removeFirst() }
         },
         observing: {
             query("elements") { $0.elements } and: { $0 }
-        }))
+        })
+}
+
+@Test func queueBehavesLikeArray() throws {
+    try check(behavesLikeArray)
+}
+
+@Test func queueBehavesLikeArrayOnEveryShortSequence() throws {
+    try check(behavesLikeArray, exhaustively: Bound(length: 7, values: 2))
 }

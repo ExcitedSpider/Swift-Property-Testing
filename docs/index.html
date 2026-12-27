@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Swift property testing</title>
-<meta name="description" content="Property-based testing for Swift 6. State a rule once; the library tries it on a thousand inputs and shows you the smallest one that breaks it.">
-<meta property="og:title" content="Test the rule, not just a few examples">
-<meta property="og:description" content="Property-based testing for Swift 6: rules about values, about sequences of events, and about two types that should behave the same.">
+<meta name="description" content="Check that your Swift type behaves exactly like one you trust, old copies included. Property-based and model-based testing for Swift 6.">
+<meta property="og:title" content="Check your type against one you trust">
+<meta property="og:description" content="Property-based testing for Swift 6: compare two types on random or on all short sequences of calls, and state rules about values and about what happens over time.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400;600&family=Sofia+Sans+Condensed:wght@800&display=swap">
@@ -25,7 +25,12 @@ a:focus-visible,pre:focus-visible{outline:3px solid var(--hot);outline-offset:2p
 .say{display:grid;gap:24px;align-content:center;justify-items:start;padding:48px clamp(20px,4vw,64px) 48px max(5vw,16px)}
 .go{display:flex;flex-wrap:wrap;gap:12px}.go a{padding:11px 20px;border:2px solid var(--ink);text-decoration:none;font-weight:600}
 .go a:first-child{background:var(--ink);color:var(--bg)}
-.field{background:var(--hot);position:relative;min-height:360px}.field svg{position:absolute;inset:0;width:100%;height:100%}
+.run{background:var(--hot);color:#17110e;display:grid;align-content:center;padding:40px clamp(16px,4vw,56px)}
+.run caption{text-align:start;font-weight:600;font-size:19px;padding-bottom:14px}.run th,.run td{border-color:#17110e40;padding:8px 14px 8px 0;vertical-align:middle}
+.run tbody th{font:14px "JetBrains Mono",ui-monospace,Menlo,monospace;white-space:nowrap}.run td{white-space:nowrap}
+.run i{display:inline-block;width:29px;margin-right:3px;text-align:center;background:#fff;font:600 14px/29px "JetBrains Mono",ui-monospace,Menlo,monospace}
+.run .last>*{border-bottom:0;padding-top:14px}.run .last i.odd{background:#17110e;color:#fff}
+.field{background:var(--hot);position:relative;height:340px}.field svg{position:absolute;inset:0;width:100%;height:100%}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}.two>div{display:grid;gap:14px}
 pre{margin:0;padding:18px 20px;background:var(--code);overflow-x:auto;font:14px/1.6 "JetBrains Mono",ui-monospace,Menlo,monospace;font-variant-ligatures:none}
 code{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.88em}pre code{font-size:inherit}
@@ -38,22 +43,82 @@ pre.report{white-space:pre-wrap;overflow-wrap:break-word;background:#17110e;colo
 .wrap{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:start;vertical-align:top;padding:11px 20px 11px 0;border-bottom:1px solid var(--line)}
 section.band+section.kind{border-top:1px solid var(--line)}
 .note{color:var(--soft)}ul{margin:0;padding-left:20px;max-width:66ch;display:grid;gap:8px}
-@media(max-width:860px){.hero,.two,.steps{grid-template-columns:minmax(0,1fr)}.hero{min-height:0}.say{padding:44px 16px 32px}pre{font-size:13px;padding:14px 16px}}
+@media(max-width:860px){.hero,.two,.steps{grid-template-columns:minmax(0,1fr)}.hero{min-height:0}.say{padding:44px 16px 32px}.run i{width:20px;margin-right:2px;font-size:12px;line-height:24px}.run tbody th{font-size:12px}.run th,.run td{padding-right:8px}pre{font-size:13px;padding:14px 16px}}
 </style>
 </head>
 <body>
 <header class="hero">
   <div class="say">
-    <h1>Test the rule, not just a few examples</h1>
-    <p>A unit test checks an input you thought of. A property test states a rule, and the library tries it on a thousand inputs you didn't think of. When the rule breaks, you get the smallest input it found that breaks it.</p>
-    <div class="go"><a href="#compare">See the difference</a><a href="https://github.com/ExcitedSpider/Swift-Property-Testing">Source on GitHub</a></div>
-    <p class="note">For Swift 6, on macOS and Linux. Works with Swift Testing. No dependencies. MIT license.</p>
+    <h1>Check your type against one you trust</h1>
+    <p>Your queue should behave exactly like an <code>Array</code>, and so should every old copy of it. Say so in one test. The library compares the two on a thousand random sequences of calls, or on every short one, and shows you the shortest difference it finds.</p>
+    <div class="go"><a href="#same">See how it works</a><a href="https://github.com/ExcitedSpider/Swift-Property-Testing">Source on GitHub</a></div>
+    <p class="note">Property-based testing for Swift 6, on macOS and Linux. Works with Swift Testing. No dependencies. MIT license.</p>
   </div>
-  <div class="field"><svg id="field" role="img" aria-label="Illustration: two large dots are unit tests. A thousand small dots are the inputs of a property test, and some of them land in a dark patch, the bug, that both unit tests miss."></svg></div>
+  <div class="run">
+    <table>
+      <caption>A bug that four unit tests miss, found in seven calls</caption>
+      <thead><tr><th scope="col">Call</th><th scope="col">Your queue</th><th scope="col">Array</th></tr></thead>
+      <tbody>
+      <tr><th scope="row">append(0)</th><td><i>0</i></td><td><i>0</i></td></tr>
+      <tr><th scope="row">append(0)</th><td><i>0</i><i>0</i></td><td><i>0</i><i>0</i></td></tr>
+      <tr><th scope="row">append(0)</th><td><i>0</i><i>0</i><i>0</i></td><td><i>0</i><i>0</i><i>0</i></td></tr>
+      <tr><th scope="row">append(0)</th><td><i>0</i><i>0</i><i>0</i><i>0</i></td><td><i>0</i><i>0</i><i>0</i><i>0</i></td></tr>
+      <tr><th scope="row">popFirst()</th><td><i>0</i><i>0</i><i>0</i></td><td><i>0</i><i>0</i><i>0</i></td></tr>
+      <tr><th scope="row">append(-1)</th><td><i>0</i><i>0</i><i>0</i><i>−1</i></td><td><i>0</i><i>0</i><i>0</i><i>−1</i></td></tr>
+      <tr class="last"><th scope="row">append(0)</th><td><i>0</i><i>0</i><i>0</i><i class="odd">0</i><i>0</i></td><td><i>0</i><i>0</i><i>0</i><i class="odd">−1</i><i>0</i></td></tr>
+      </tbody>
+    </table>
+  </div>
 </header>
 <main>
-<section class="band" id="compare"><div class="in">
-  <h2>The same function, tested two ways</h2>
+<section class="band" id="same"><div class="in">
+  <h2>Exactly like the simple one, copies included</h2>
+  <p>A queue in a circular buffer takes elements from the front faster than an <code>Array</code>, and is easier to get wrong. List what you can do with it and what you can see of it, on both types:</p>
+<pre data-check="code"><code>var behavesLikeArray: Property {
+    equivalent(RingQueue(), [Int](),
+        afterAnySequenceOf: {
+            operation("append", .int) { $0.append($1) } and: { $0.append($1) }
+            operation("popFirst") { $0.popFirst() } and: { $0.isEmpty ? nil : $0.removeFirst() }
+        },
+        observing: {
+            query("elements") { $0.elements } and: { $0 }
+        })
+}
+
+@Test func queueBehavesLikeArray() throws {
+    try check(behavesLikeArray)
+}</code></pre>
+  <p>We planted two bugs in the <a href="https://github.com/ExcitedSpider/Swift-Property-Testing/blob/main/Examples/RingQueue/RingQueue.swift">queue</a>, one at a time. Its <a href="https://github.com/ExcitedSpider/Swift-Property-Testing/blob/main/Examples/RingQueueTests/RingQueueTests.swift">four unit tests</a> run every line of it and pass with either. This one test finds both.</p>
+  <div class="two">
+    <div><h3>An element is lost</h3>
+    <p>When the buffer grows, the elements that wrapped around stay behind.</p>
+<pre class="report" data-check="report"><code>refuted
+  ∀ fails for append(0); append(0); append(0); append(0); popFirst(); append(-1); append(0)
+    elements differs
+      left:  [0, 0, 0, 0, 0]
+      right: [0, 0, 0, -1, 0]</code></pre></div>
+    <div><h3>A copy changes</h3>
+    <p><code>popFirst</code> forgets to copy storage that it shares. The library copies both types along the way and checks that the copies stay as they were.</p>
+<pre class="report" data-check="report"><code>refuted
+  ∀ fails for append(0); snapshot; popFirst()
+    elements of snapshot 1 differs
+      left:  []
+      right: [0]</code></pre></div>
+  </div>
+  <h3>Every short sequence</h3>
+  <p>Random sequences reach far, but they can miss a case. You can also ask for all sequences up to a limit that you choose:</p>
+<pre data-check="code"><code>@Test func queueBehavesLikeArrayOnEveryShortSequence() throws {
+    try check(behavesLikeArray, exhaustively: Bound(length: 7, values: 2))
+}</code></pre>
+<pre class="report" data-check="report"><code>  every case up to length 7 with 2 values, 96219 cases, 0 discards
+  no simpler case within these limits fails</code></pre>
+  <p>This tries up to seven steps, appending only 0 and −1. For the lost element, the report now ends by saying that nothing simpler fails. With a limit of 6 the check passes, because this bug needs seven calls. A pass covers everything within the limit and nothing beyond it, and the number of cases grows fast.</p>
+</div></section>
+
+<section class="band kind" id="compare"><div class="in">
+  <h2>New to property tests? One function, tested two ways</h2>
+  <p>A unit test checks an input you thought of. A property test states a rule, and the library tries it on a thousand inputs you didn't think of. "Behaves like an <code>Array</code>" is one such rule. Here is a simpler one.</p>
+  <div class="field"><svg id="field" role="img" aria-label="Illustration: two large dots are unit tests. A thousand small dots are the inputs of a property test, and some of them land in a dark patch, the bug, that both unit tests miss."></svg></div>
   <p>This function writes one line of a CSV file. A field that contains a comma goes in quotes.</p>
   <pre data-check="code"><code>func csvLine(_ fields: [String]) -> String {
     fields.map { $0.contains(",") ? "\"\($0)\"" : $0 }.joined(separator: ",")
@@ -101,7 +166,7 @@ let rows = Gen.array(of: text, count: 1...5)</code></pre>
     <tr><td>The result always has a certain shape</td><td>sorted output, a total that adds up, a value within its limits</td></tr>
     <tr><td>There is always a way out</td><td>every state has an exit, every background a readable text color</td></tr>
   </table></div>
-  <p>The library lets you state three kinds of rule: about values, about what happens over time, and about two types that should behave the same.</p>
+  <p>Besides comparing two types, you can state rules about values and about what happens over time.</p>
 </div></section>
 
 <section class="band kind" id="values"><div class="in">
@@ -175,38 +240,6 @@ let rows = Gen.array(of: text, count: 1...5)</code></pre>
   <p class="note">You also have <code>next</code> and <code>until</code>. The events run one after another on a value type, so this tests your logic under many orders of events. It does not run threads or tasks.</p>
 </div></section>
 
-<section class="band kind" id="same"><div class="in">
-  <h2>Rules that two types behave the same</h2>
-  <p>A type is often a faster version of something simple. A queue in a circular buffer should act like an <code>Array</code>, whatever you do with it:</p>
-<pre data-check="code"><code>@Test func queueBehavesLikeArray() throws {
-    try check(equivalent(RingQueue(), [Int](),
-        afterAnySequenceOf: {
-            operation("append", .int) { $0.append($1) } and: { $0.append($1) }
-            operation("popFirst") { $0.popFirst() } and: { $0.isEmpty ? nil : $0.removeFirst() }
-        },
-        observing: {
-            query("elements") { $0.elements } and: { $0 }
-        }))
-}</code></pre>
-  <p>We planted two bugs in the <a href="https://github.com/ExcitedSpider/Swift-Property-Testing/blob/main/Examples/RingQueue/RingQueue.swift">queue</a>, one at a time. Its <a href="https://github.com/ExcitedSpider/Swift-Property-Testing/blob/main/Examples/RingQueueTests/RingQueueTests.swift">four unit tests</a> run every line of it and pass with either. This one test finds both.</p>
-  <div class="two">
-    <div><h3>An element is lost</h3>
-    <p>When the buffer grows, the elements that wrapped around stay behind.</p>
-<pre class="report" data-check="report"><code>refuted
-  ∀ fails for append(0); append(0); append(0); append(0); popFirst(); append(-1); append(0)
-    elements differs
-      left:  [0, 0, 0, 0, 0]
-      right: [0, 0, 0, -1, 0]</code></pre></div>
-    <div><h3>A copy changes</h3>
-    <p><code>popFirst</code> forgets to copy storage that it shares. The library copies both types along the way and checks that the copies stay as they were.</p>
-<pre class="report" data-check="report"><code>refuted
-  ∀ fails for append(0); snapshot; popFirst()
-    elements of snapshot 1 differs
-      left:  []
-      right: [0]</code></pre></div>
-  </div>
-</div></section>
-
 <section class="band hot" id="start"><div class="in">
   <h2>Write your first property</h2>
   <div class="two">
@@ -248,7 +281,7 @@ import Testing
   // The picture: two chosen points, a thousand drawn ones, and a bug between them.
   const svg = document.getElementById('field'), box = svg.parentElement;
   const draw = () => {
-    const w = box.clientWidth, h = box.clientHeight, r = Math.min(w, h) * .13, bx = w * .66, by = h * .6;
+    const w = box.clientWidth, h = box.clientHeight, r = Math.min(w, h) * .17, bx = w * .66, by = h * .6;
     let seed = 7;
     const next = () => (seed = seed * 16807 % 2147483647) / 2147483647;
     let out = `<circle cx="${bx}" cy="${by}" r="${r}" fill="#17110e"/>`;
