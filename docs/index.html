@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swift property testing</title>
+<meta name="description" content="Property-based testing for Swift 6. State a rule once; the library tries it on a thousand inputs and shows you the smallest one that breaks it.">
+<meta property="og:title" content="Test the rule, not just a few examples">
+<meta property="og:description" content="Property-based testing for Swift 6: rules about values, about sequences of events, and about two types that should behave the same.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400;600&family=Sofia+Sans+Condensed:wght@800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#17110e,#f6efeb);--soft:light-dark(#5d524c,#b9aaa2);
+--code:light-dark(#f6f2ef,#1e1714);--line:light-dark(#e2d9d3,#3a2e29);--hot:#ff4a1c;--word:light-dark(#b32c06,#ff8a66);--str:light-dark(#1c6350,#7fd1b6)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",system-ui,sans-serif;font-weight:800;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(42px,6vw,76px)}h2{font-size:clamp(32px,4vw,48px)}h3{font-size:26px}
+p{margin:0;max-width:66ch}a{color:inherit;text-decoration-color:var(--hot);text-decoration-thickness:2px;text-underline-offset:3px}
+a:focus-visible,pre:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.band{padding:clamp(40px,6vw,88px) max(5vw,16px)}.in{max-width:1240px;margin:auto;display:grid;gap:28px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:min(640px,86vh)}
+.say{display:grid;gap:24px;align-content:center;justify-items:start;padding:48px clamp(20px,4vw,64px) 48px max(5vw,16px)}
+.go{display:flex;flex-wrap:wrap;gap:12px}.go a{padding:11px 20px;border:2px solid var(--ink);text-decoration:none;font-weight:600}
+.go a:first-child{background:var(--ink);color:var(--bg)}
+.field{background:var(--hot);position:relative;min-height:360px}.field svg{position:absolute;inset:0;width:100%;height:100%}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}.two>div{display:grid;gap:14px}
+pre{margin:0;padding:18px 20px;background:var(--code);overflow-x:auto;font:14px/1.6 "JetBrains Mono",ui-monospace,Menlo,monospace;font-variant-ligatures:none}
+code{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.88em}pre code{font-size:inherit}
+pre.report{white-space:pre-wrap;overflow-wrap:break-word;background:#17110e;color:#f6efeb;border-top:4px solid var(--hot)}
+.k{color:var(--word)}.s{color:var(--str)}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}.steps li{border-top:4px solid var(--ink);padding-top:12px}
+.steps b{display:block;font-size:19px}
+.hot{background:var(--hot);color:#17110e}.hot a{text-decoration-color:#17110e}
+.hot table{color:inherit}.hot td,.hot th{border-color:#17110e55}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:start;vertical-align:top;padding:11px 20px 11px 0;border-bottom:1px solid var(--line)}
+section.band+section.kind{border-top:1px solid var(--line)}
+.note{color:var(--soft)}ul{margin:0;padding-left:20px;max-width:66ch;display:grid;gap:8px}
+@media(max-width:860px){.hero,.two,.steps{grid-template-columns:minmax(0,1fr)}.hero{min-height:0}.say{padding:44px 16px 32px}pre{font-size:13px;padding:14px 16px}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="say">
+    <h1>Test the rule, not just a few examples</h1>
+    <p>A unit test checks an input you thought of. A property test states a rule, and the library tries it on a thousand inputs you didn't think of. When the rule breaks, you get the smallest input it found that breaks it.</p>
+    <div class="go"><a href="#compare">See the difference</a><a href="https://github.com/ExcitedSpider/Swift-Property-Testing">Source on GitHub</a></div>
+    <p class="note">For Swift 6, on macOS and Linux. Works with Swift Testing. No dependencies. MIT license.</p>
+  </div>
+  <div class="field"><svg id="field" role="img" aria-label="Illustration: two large dots are unit tests. A thousand small dots are the inputs of a property test, and some of them land in a dark patch, the bug, that both unit tests miss."></svg></div>
+</header>
+<main>
+<section class="band" id="compare"><div class="in">
+  <h2>The same function, tested two ways</h2>
+  <p>This function writes one line of a CSV file. A field that contains a comma goes in quotes.</p>
+  <pre data-check="code"><code>func csvLine(_ fields: [String]) -> String {
+    fields.map { $0.contains(",") ? "\"\($0)\"" : $0 }.joined(separator: ",")
+}</code></pre>
+  <div class="two">
+    <div><h3>Unit tests: these inputs give these outputs</h3>
+<pre data-check="code"><code>@Test func joinsFields() {
+    #expect(csvLine(["Oslo", "Norway"]) == "Oslo,Norway")
+}
+
+@Test func quotesCommas() {
+    #expect(csvLine(["Oslo, Norway", "5"]) == "\"Oslo, Norway\",5")
+}</code></pre>
+    <p>Both pass. They say nothing about any other row.</p></div>
+    <div><h3>Property test: every row reads back unchanged</h3>
+<pre data-check="code"><code>@Test func readsBackWhatItWrote() throws {
+    try check(forAll(rows) { row in
+        equal(parseCSV(csvLine(row)), row)
+    })
+}</code></pre>
+<pre class="report" data-check="report"><code>refuted
+  ∀ fails for ["\""]
+    ≡ left:  [""]
+      right: ["\""]</code></pre>
+    <p>It fails for a row whose only field is a quote mark. The function forgot that quotes need escaping too. (∀ means "for all".)</p></div>
+  </div>
+  <ol class="steps">
+    <li><b>You describe the inputs</b>A generator says what a row can look like. Pick the characters that matter.</li>
+    <li><b>The library looks for trouble</b>It draws 1,000 rows by default and checks the rule on each.</li>
+    <li><b>It shrinks what it finds</b>This run first failed on a much longer row. The library cut it down to a single character.</li>
+  </ol>
+  <pre data-check="code"><code>let text = Gen.array(of: .element(of: ["a", " ", ",", "\""])).map { $0.joined() }
+let rows = Gen.array(of: text, count: 1...5)</code></pre>
+  <p><b>Keep your unit tests.</b> They are the clearest way to show what one call should do, and to pin down a bug once you know it. Add a property where there are more cases than you can list.</p>
+</div></section>
+
+<section class="band hot"><div class="in">
+  <h2>You already know some rules</h2>
+  <p>You don't need a full specification. One of these often fits:</p>
+  <div class="wrap"><table>
+    <tr><th>Rule</th><th>Where you meet it</th></tr>
+    <tr><td>Writing and reading back changes nothing</td><td><code>Codable</code> types, file formats, URLs, database rows</td></tr>
+    <tr><td>The fast version agrees with the simple one</td><td>optimized code, caches, a rewrite of old code</td></tr>
+    <tr><td>Doing it twice is the same as doing it once</td><td>formatting, normalizing, removing duplicates</td></tr>
+    <tr><td>The result always has a certain shape</td><td>sorted output, a total that adds up, a value within its limits</td></tr>
+    <tr><td>There is always a way out</td><td>every state has an exit, every background a readable text color</td></tr>
+  </table></div>
+  <p>The library lets you state three kinds of rule: about values, about what happens over time, and about two types that should behave the same.</p>
+</div></section>
+
+<section class="band kind" id="values"><div class="in">
+  <h2>Rules about values</h2>
+  <p>Combine "for every" and "there is" as you would say them. A theme has two text colors, and on every background at least one of them should be readable. The accessibility guidelines ask for a contrast of 4.5.</p>
+  <div class="two">
+    <div><p>The soft theme uses dark gray instead of black. Its unit test checks the two obvious backgrounds, and passes:</p>
+<pre data-check="code"><code>let textColors = [0x55, 0xFF]
+
+@Test func isReadableOnWhiteAndBlack() {
+    #expect(contrast(0x55, 0xFF) >= 4.5)
+    #expect(contrast(0xFF, 0x00) >= 4.5)
+}</code></pre></div>
+    <div><p>The property covers every gray in between, and fails:</p>
+<pre data-check="code"><code>@Test func everyBackgroundHasAReadableTextColor() throws {
+    try check(forAll(in: 0...255) { background in
+        exists(in: textColors) { text in
+            contrast(text, background) >= 4.5
+        }
+    })
+}</code></pre>
+<pre class="report" data-check="report"><code>refuted
+  ∀ fails for 119
+    ∃ holds for none of 2</code></pre></div>
+  </div>
+  <p>On the gray 119, better known as <code>#777777</code>, neither text color works. With black in place of dark gray, the test passes. Since it tries all 256 grays, that result is complete: no luck is involved.</p>
+</div></section>
+
+<section class="band kind" id="time"><div class="in">
+  <h2>Rules about what happens over time</h2>
+  <p>Some bugs depend on the order of events. Take search as you type: each keystroke sends a request, and the responses can overtake each other.</p>
+  <div class="two">
+    <div><pre data-check="code"><code>struct SearchScreen {
+    var typed = ""
+    var shown = ""
+    var pending: [String] = []
+
+    mutating func type(_ query: String) {
+        typed = query
+        pending.append(query)
+    }
+    mutating func receive(_ index: Int) {
+        shown = pending.remove(at: index)
+    }
+}</code></pre>
+    </div>
+    <div><p>The screen shows whatever arrives. It has two unit tests, one with a single query and one with two that are answered in order. Both pass.</p>
+    <p>For a property, list what can happen: the user types, or any of the pending responses arrives. At the end of each run, the remaining responses arrive.</p></div>
+  </div>
+<pre data-check="code"><code>var searches: Runs&lt;SearchScreen> {
+    runs(of: SearchScreen()) {
+        operation("type", queries) { $0.type($1) }
+        operation("receive", .int(in: 0...2), when: { $0.pending.indices.contains($1) }) { $0.receive($1) }
+        closing("receive", times: 100, when: { !$0.pending.isEmpty }) { $0.receive(0) }
+    }
+}</code></pre>
+  <p>Then state the rule: eventually, the screen always shows the results for what was typed.</p>
+  <div class="two">
+<pre data-check="code"><code>@Test func settlesOnWhatWasTyped() throws {
+    let upToDate = atom { (screen: SearchScreen) in
+        screen.shown == screen.typed
+    }
+    try check(searches.satisfy(eventually(always(upToDate))))
+}</code></pre>
+<pre class="report" data-check="report"><code>refuted
+  ∀ fails for type("s"); type("sw"); receive(1); closing: receive() × 100
+    ◇ holds for none of 5</code></pre>
+  </div>
+  <p>Type "s", then "sw". The second response arrives first, then the first one replaces it, and the screen stays wrong. (◇ means "eventually".) The fix is to ignore a response to an old query:</p>
+<pre data-check="code"><code>if query == typed { shown = query }</code></pre>
+  <p class="note">You also have <code>next</code> and <code>until</code>. The events run one after another on a value type, so this tests your logic under many orders of events. It does not run threads or tasks.</p>
+</div></section>
+
+<section class="band kind" id="same"><div class="in">
+  <h2>Rules that two types behave the same</h2>
+  <p>A type is often a faster version of something simple. A queue in a circular buffer should act like an <code>Array</code>, whatever you do with it:</p>
+<pre data-check="code"><code>@Test func queueBehavesLikeArray() throws {
+    try check(equivalent(RingQueue(), [Int](),
+        afterAnySequenceOf: {
+            operation("append", .int) { $0.append($1) } and: { $0.append($1) }
+            operation("popFirst") { $0.popFirst() } and: { $0.isEmpty ? nil : $0.removeFirst() }
+        },
+        observing: {
+            query("elements") { $0.elements } and: { $0 }
+        }))
+}</code></pre>
+  <p>We planted two bugs in the <a href="https://github.com/ExcitedSpider/Swift-Property-Testing/blob/main/Examples/RingQueue/RingQueue.swift">queue</a>, one at a time. Its <a href="https://github.com/ExcitedSpider/Swift-Property-Testing/blob/main/Examples/RingQueueTests/RingQueueTests.swift">four unit tests</a> run every line of it and pass with either. This one test finds both.</p>
+  <div class="two">
+    <div><h3>An element is lost</h3>
+    <p>When the buffer grows, the elements that wrapped around stay behind.</p>
+<pre class="report" data-check="report"><code>refuted
+  ∀ fails for append(0); append(0); append(0); append(0); popFirst(); append(-1); append(0)
+    elements differs
+      left:  [0, 0, 0, 0, 0]
+      right: [0, 0, 0, -1, 0]</code></pre></div>
+    <div><h3>A copy changes</h3>
+    <p><code>popFirst</code> forgets to copy storage that it shares. The library copies both types along the way and checks that the copies stay as they were.</p>
+<pre class="report" data-check="report"><code>refuted
+  ∀ fails for append(0); snapshot; popFirst()
+    elements of snapshot 1 differs
+      left:  []
+      right: [0]</code></pre></div>
+  </div>
+</div></section>
+
+<section class="band hot" id="start"><div class="in">
+  <h2>Write your first property</h2>
+  <div class="two">
+    <div><p>Add the package, and the product to your test target:</p>
+<pre data-check="none" style="color:var(--ink)"><code>.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.1.0")
+
+.product(name: "PropertyTesting", package: "Swift-Property-Testing")</code></pre>
+    <p>Rules about time are in a second product, <code>PropertyTemporal</code>.</p></div>
+    <div><p>Then put a rule in an ordinary test:</p>
+<pre data-check="code" style="color:var(--ink)"><code>import PropertyTesting
+import Testing
+
+@Test func removingDuplicatesTwiceChangesNothing() throws {
+    try check(forAll(Gen.array(of: .int(in: 0...9))) { xs in
+        let once = withoutDuplicates(xs)
+        return equal(withoutDuplicates(once), once)
+    })
+}</code></pre></div>
+  </div>
+  <p>Do you prefer logic notation? Every rule can also be written in symbols:</p>
+<pre data-check="code" style="color:var(--ink)"><code>try check(∀(rows, { row in parseCSV(csvLine(row)) ≡ row }))
+</code></pre>
+  <p>The <a href="https://github.com/ExcitedSpider/Swift-Property-Testing#readme">README</a> is the full reference.</p>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>What a passing test tells you</h2>
+  <ul>
+    <li>With random inputs, it is good evidence, not a proof. A rare case can be missed.</li>
+    <li>If you list every value, as in <code>forAll(in: 0...255)</code>, it covers all of them. You can also ask for <a href="https://github.com/ExcitedSpider/Swift-Property-Testing#every-case-up-to-a-bound">every case up to a bound</a>.</li>
+    <li>A crash in your code, such as an index out of range, ends the test process, so there is no report. Use a fixed seed to find the case again.</li>
+    <li>It does not test <code>async</code> code or real threads. <a href="https://github.com/ExcitedSpider/Swift-Property-Testing#other-libraries">Other Swift libraries</a> do.</li>
+  </ul>
+  <p class="note">The code samples on this page are compiled, and the reports compared with real runs, whenever the library's tests run.</p>
+</div></section>
+</main>
+<script>
+{
+  // The picture: two chosen points, a thousand drawn ones, and a bug between them.
+  const svg = document.getElementById('field'), box = svg.parentElement;
+  const draw = () => {
+    const w = box.clientWidth, h = box.clientHeight, r = Math.min(w, h) * .13, bx = w * .66, by = h * .6;
+    let seed = 7;
+    const next = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    let out = `<circle cx="${bx}" cy="${by}" r="${r}" fill="#17110e"/>`;
+    for (let i = 0; i < 1000; i++) {
+      const x = next() * w, y = next() * h;
+      const hit = Math.hypot(x - bx, y - by) < r;
+      out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${hit ? 3.4 : 2.2}" fill="#fff" opacity="${hit ? 1 : .75}"/>`;
+    }
+    const label = (x, y, text, anchor = 'start') => {
+      const width = text.length * 8.6 + 20, left = anchor === 'end' ? x - width : x;
+      out += `<rect x="${left}" y="${y - 21}" width="${width}" height="30" fill="#fff"/><text x="${left + 10}" y="${y}" fill="#17110e" font-size="16" font-weight="600">${text}</text>`;
+    };
+    for (const [x, y, text] of [[.16, .2, 'a unit test'], [.24, .8, 'another one']]) {
+      out += `<circle cx="${w * x}" cy="${h * y}" r="13" fill="#17110e" stroke="#fff" stroke-width="4"/>`;
+      label(w * x + 24, h * y + 6, text);
+    }
+    label(bx + r * .75, by - r - 12, 'the bug', w < 500 ? 'end' : 'start');
+    label(w - 16, h - 22, w < 500 ? 'dots: random inputs' : '1,000 dots: a property test', 'end');
+    svg.innerHTML = out;
+  };
+  const watch = new ResizeObserver(draw);
+  watch.observe(box);
+
+  // Colors for keywords and strings.
+  const words = /("(?:\\.|[^"\\])*")|(@Test|#expect|\b(?:func|let|var|struct|mutating|try|throws|import|in|if)\b)/g;
+  const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  for (const code of document.querySelectorAll('pre:not(.report) code')) {
+    code.innerHTML = escape(code.textContent).replace(words, (all, string) => `<span class="${string ? 's' : 'k'}">${all}</span>`);
+  }
+  for (const pre of document.querySelectorAll('pre')) pre.tabIndex = 0;
+}
+</script>
+</body>
+</html>

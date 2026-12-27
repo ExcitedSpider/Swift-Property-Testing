@@ -1,6 +1,6 @@
 /// A first-in, first-out queue in a circular buffer, with copy-on-write.
 ///
-/// The example at the top of the README. It is correct unless a bug is planted.
+/// An example on the website. It is correct unless a bug is planted.
 public struct RingQueue {
     /// Two easy mistakes in a type like this.
     public enum Bug: Sendable {
