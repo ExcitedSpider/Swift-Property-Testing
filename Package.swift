@@ -23,6 +23,11 @@ let package = Package(
             name: "PropertyTemporalTests", dependencies: ["PropertyTemporal", "PropertyTesting"]),
         .testTarget(name: "TemporalExamples", dependencies: ["PropertyTemporal"], path: "Examples/Temporal"),
         .testTarget(name: "PropertyExamples", dependencies: ["PropertyTesting"], path: "Examples/Properties"),
+        // A larger example. The library must not depend on it.
+        .target(name: "PatriciaTree", path: "Examples/PatriciaTree"),
+        .testTarget(
+            name: "PatriciaTreeTests", dependencies: ["PropertyTesting", "PatriciaTree"],
+            path: "Examples/PatriciaTreeTests"),
     ],
     swiftLanguageModes: [.v6]
 )
