@@ -401,36 +401,87 @@ extension Report {
         #expect(result.recording == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10])
     }
 
-    /// A program made step by step in a loop, so shrinking does not know where a step
-    /// begins and ends. The numbers after it are always drawn, and mostly do not matter.
+    /// Runs one random instruction. Nil if it is not possible.
+    private static func instruction(_ registers: inout [Int], _ source: inout Source) throws -> String? {
+        let kind = try source.choose(upTo: 3)
+        let (a, b) = (Int(try source.choose(upTo: 3)), Int(try source.choose(upTo: 3)))
+        switch kind {
+        case 0: registers[a] = Int(try source.choose(upTo: 8))
+        case 1: registers[a] += registers[b]
+        case 2: registers[a] /= 2
+        default:
+            registers[a] -= registers[b]
+            // `Gen.steps` has to undo this.
+            guard registers[a] > 0 else { return nil }
+        }
+        return "\(kind) \(a) \(b) \(registers[a])"
+    }
+
+    /// Halving to 3 is planted as the bug. The numbers after the program do not matter.
+    private func shrunkProgram(
+        seed: Int, _ steps: @escaping @Sendable ([Int], inout Source) throws -> [String]
+    ) -> Report {
+        let programs = Gen<[String]> { source in
+            let registers = try (0..<16).map { _ in Int(try source.choose(upTo: 8)) }
+            let result = try steps(registers, &source)
+            for _ in 0..<40 { _ = try source.choose(upTo: 63) }
+            return result
+        }
+        return examine(forAll(programs) { !$0.contains { $0.hasPrefix("2") && $0.hasSuffix(" 3") } }, seed: UInt64(seed))
+    }
+
+    /// Here shrinking does not know where a step begins and ends.
     @Test(arguments: 0..<10)
     func handWrittenLoopsShrinkWithinTheLimit(seed: Int) throws {
-        let programs = Gen<[String]> { source in
-            var registers = try (0..<16).map { _ in Int(try source.choose(upTo: 8)) }
+        let report = shrunkProgram(seed: seed) { registers, source in
+            var registers = registers
             var steps: [String] = []
             for _ in 0..<(try source.choose(upTo: 7) + 1) {
-                let kind = try source.choose(upTo: 3)
-                let (a, b) = (Int(try source.choose(upTo: 3)), Int(try source.choose(upTo: 3)))
-                switch kind {
-                case 0: registers[a] = Int(try source.choose(upTo: 8))
-                case 1: registers[a] += registers[b]
-                case 2: registers[a] /= 2
-                // This step cannot always run.
-                default:
-                    guard registers[a] > registers[b] else { continue }
-                    registers[a] -= registers[b]
-                }
-                steps.append("\(kind) \(a) \(b) \(registers[a])")
+                var changed = registers
+                guard let step = try Self.instruction(&changed, &source) else { continue }
+                registers = changed
+                steps.append(step)
             }
-            for _ in 0..<40 { _ = try source.choose(upTo: 63) }
             return steps
         }
-        // Halving 7 is planted as the bug.
-        let report = examine(forAll(programs) { !$0.contains { $0.hasPrefix("2") && $0.hasSuffix(" 3") } }, seed: UInt64(seed))
         let steps = try #require(report.evidence.first).components(separatedBy: ", ")
         // The register is a 6 or 7 from the start, or a step before makes it one.
         #expect(steps.count <= 2, "\(report)")
         #expect(!report.description.contains("shrinkLimit"), "\(report)")
+    }
+
+    @Test(arguments: 0..<20)
+    func dependentStepsShrinkWithinTheLimit(seed: Int) throws {
+        let report = shrunkProgram(seed: seed) { registers, source in
+            try Gen.steps(from: registers, count: 1...8, Self.instruction).run(&source).steps
+        }
+        let steps = try #require(report.evidence.first).components(separatedBy: ", ")
+        #expect(steps.count <= 2, "\(report)")
+        #expect(!report.description.contains("shrinkLimit"), "\(report)")
+    }
+
+    /// Steps can be removed from the longest list without disturbing what is drawn after it.
+    @Test(arguments: 0..<20, [0, 1])
+    func fullListsOfStepsShrink(seed: Int, fewest: Int) {
+        let steps = Gen<[Int]> { source in
+            let steps = Gen.steps(from: 0, count: fewest...4) { state, source in
+                state += 1
+                return Int(try source.choose(upTo: 9))
+            }
+            return try steps.run(&source).steps + [100 + Int(source.choose(upTo: 9))]
+        }
+        #expect(shrunk(forAll(steps) { !($0.contains(7) && $0.last == 103) }, seed: seed) == "∀ fails for [7, 103]")
+    }
+
+    @Test func impossibleStepsLeaveTheStateAlone() throws {
+        let steps = Gen.steps(from: 0, count: 5...5) { state, source in
+            state += 1
+            return try source.choose(upTo: 1) == 1 ? state : nil
+        }
+        var source = Source(replaying: [1, 1, 1, 0, 1, 1, 1, 0, 1, 1])
+        let (list, state) = try steps.run(&source)
+        #expect(list == [1, 2, 3])
+        #expect(state == 3)
     }
 
     @Test func aDifferentFailureIsReported() {

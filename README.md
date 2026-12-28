@@ -72,13 +72,13 @@ theorem is [proved](#what-a-result-means), not only tested.
 
 It needs Swift 6 and has no third-party dependencies.
 
-> **Status:** this is 0.4.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
+> **Status:** this is 0.5.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
 
 ## Adding it to a package
 
 ```swift
 // In `dependencies` of the package:
-.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.4.0")
+.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.5.0")
 
 // In `dependencies` of a test target:
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")
@@ -510,7 +510,7 @@ values, written out with `element(of:)`. Such a check says nothing about others:
 
 ## Generators
 
-`.int`, `.int(in:)`, `.bool`, `.element(of:)`, `.array(of:count:)`, `.set(of:count:)` and `.oneOf(…)` are built in, and `map`
+`.int`, `.int(in:)`, `.bool`, `.element(of:)`, `.array(of:count:)`, `.set(of:count:)`, `.steps(from:count:_:)` and `.oneOf(…)` are built in, and `map`
 and `flatMap` combine them:
 
 ```swift
@@ -536,6 +536,22 @@ Gen { source in
     return "even: \(digits * 2)"
 }
 ```
+
+`Gen.steps` makes steps that depend on the state so far, such as a program that is built by running it. The closure changes
+the state and returns a step, or nil if that step is not possible:
+
+```swift
+let programs = Gen.steps(from: [0, 0], count: 1...8) { registers, source -> String? in
+    let register = Int(try source.choose(upTo: 1))
+    guard registers[register] < 3 else { return nil }
+    registers[register] += 1
+    return "increment \(register)"
+}
+```
+
+A value `run` of it has `run.steps`, and `run.state` after the last of them. Prefer it to a loop of your own:
+shrinking can then remove and replace whole steps. If the first state is random too, call
+`Gen.steps(from: start) { … }.run(&source)` in a generator.
 
 The library records these numbers. It shrinks the recording and runs the generator again, so every generator shrinks,
 and shrunk values keep the generator's invariants.

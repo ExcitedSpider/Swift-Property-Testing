@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.5.0
 
 Existing tests compile as before. Seeds and recordings from 0.4.0 lead to the same cases, but a failure can shrink to another
 counterexample.
@@ -14,6 +14,8 @@ New:
 - The environment variables `PROPERTY_TESTING_SEED` and `PROPERTY_TESTING_CASES` win over the seed and the number of cases in the
   tests.
 - A type that conforms to `CustomReportStringConvertible` has its own text in reports.
+- `Gen.steps(from:count:_:)` makes steps that depend on the state so far. Shrinking can remove and replace them whole, unlike
+  the steps of a hand-written loop.
 
 Changed:
 

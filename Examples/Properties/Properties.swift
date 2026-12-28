@@ -102,3 +102,15 @@ func storedAndRead(_ x: Int) -> Int? { Int(exactly: Double(x)) }
         }
     }))
 }
+
+/// Each step depends on the ones before it: no register goes above 3.
+private let programs = Gen.steps(from: [0, 0], count: 1...8) { registers, source -> String? in
+    let register = Int(try source.choose(upTo: 1))
+    guard registers[register] < 3 else { return nil }
+    registers[register] += 1
+    return "increment \(register)"
+}
+
+@Test func registersCountTheIncrements() throws {
+    try check(∀(programs, { run in run.steps.count ≡ run.state.reduce(0, +) }))
+}
