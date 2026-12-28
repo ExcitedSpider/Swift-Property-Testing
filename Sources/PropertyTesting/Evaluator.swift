@@ -66,6 +66,10 @@ final class Evaluator {
     private var exercised: [UInt64: Bool] = [:]
     /// Whether the condition of each operation ever held, by place in the formula.
     private var conditions: [UInt64: [Requirement: Bool]] = [:]
+    /// What `covering` counted, by place in the formula. Only for cases that were not discarded.
+    private var coverage: [UInt64: Coverage] = [:]
+    /// What `knownIssue` counted, by place in the formula. A skipped case counts, although it is discarded.
+    private var knownIssues: [UInt64: KnownIssueCount] = [:]
     /// The values of the enclosing quantifiers, for reporting a thrown error.
     private var trail: [() -> String] = []
 
@@ -111,6 +115,13 @@ final class Evaluator {
         ].compactMap { $0 }
     }
 
+    /// The share of each class that `covering` names.
+    var shares: [(text: String, isEnough: Bool)] {
+        coverage.values.sorted { $0.order < $1.order }.flatMap { $0.lines(isExhaustive: exhaustive != nil) }
+    }
+
+    var knownIssueCounts: [KnownIssueCount] { knownIssues.values.sorted { $0.order < $1.order } }
+
     func evaluate(_ formula: Formula) throws -> Finding { try evaluate(formula, negated: false, place: 1) }
 
     private static func child(_ number: UInt64, of place: UInt64) -> UInt64 {
@@ -130,6 +141,19 @@ final class Evaluator {
         case .conditions(let held, let inner):
             conditions[place, default: [:]].merge(held) { $0 || $1 }
             return try evaluate(inner, negated: negated, place: child(1))
+
+        case .covering(let inner, let group, let isMember):
+            guard allowsSampling else { throw Thrown(error: CoverageInRule(), evidence: []) }
+            let finding = try evaluate(inner, negated: negated, place: child(1))
+            // A vacuous case does not test the claim.
+            if !finding.isVacuous {
+                let order = coverage.count
+                coverage[place, default: Coverage(order: order)].note(group, isMember: isMember)
+            }
+            return finding
+
+        case .known(let issue, let claim):
+            return try evaluate(issue, claim, negated: negated, place: place)
 
         case .not(let inner):
             var finding = try evaluate(inner, negated: !negated, place: child(1))
@@ -193,14 +217,17 @@ final class Evaluator {
             var allVacuous = true
             for instance in domain.instances {
                 var finding: Finding
+                let counted = coverage
                 do {
                     finding = try evaluate(instance, symbol, negated: negated, place: child(1))
                     if needsConfirmation(finding, quantifier, player), finding.verdict != result.verdict {
+                        coverage = counted
                         isConfirming = true
                         defer { isConfirming = false }
                         finding = try evaluate(instance, symbol, negated: negated, place: child(1))
                     }
                 } catch is Discard {
+                    coverage = counted
                     rejected += 1
                     discards += 1
                     continue
@@ -216,6 +243,30 @@ final class Evaluator {
             result.isVacuous = evaluated && allVacuous
             return result
         }
+    }
+
+    private func evaluate(
+        _ issue: KnownIssue, _ claim: () throws -> Formula, negated: Bool, place: UInt64
+    ) throws -> Finding {
+        guard !trail.isEmpty else { throw Thrown(error: KnownIssueOutsideQuantifier(name: issue.name), evidence: []) }
+        if knownIssues[place] == nil {
+            knownIssues[place] = KnownIssueCount(
+                order: knownIssues.count, name: issue.name, isIntermittent: issue.isIntermittent)
+        }
+
+        let result: Result<Finding, any Error>
+        do {
+            result = .success(try evaluate(calling(claim), negated: negated, place: Self.child(1, of: place)))
+        } catch let thrown as Thrown {
+            result = .failure(thrown)
+        }
+        if case .success(let finding) = result, finding.verdict != .refuted {
+            if try !finding.isVacuous && catching(issue.condition) { knownIssues[place]!.passed += 1 }
+            return finding
+        }
+        guard try catching(issue.condition) else { return try result.get() }
+        knownIssues[place]!.skipped += 1
+        throw Discard()
     }
 
     /// Whether a witness rests on a sampled search of the refuter that found nothing.
@@ -260,11 +311,13 @@ final class Evaluator {
             if player == .refuter { refuter = source } else { (refuter, prover) = (outer.refuter, source) }
             sampling = player
             index += 1
+            let counted = coverage
             do {
                 var finding = try sample(quantifier, player, draw, negated: negated, place: place)
                 if needsConfirmation(finding, quantifier, player) {
                     // The same sample again.
                     (refuter, prover) = (outer.refuter, Source(replaying: prover.recording))
+                    coverage = counted
                     isConfirming = true
                     defer { isConfirming = false }
                     finding = try sample(quantifier, player, draw, negated: negated, place: place)
@@ -277,6 +330,7 @@ final class Evaluator {
                 cases += 1
                 if isEnough { return finding }
             } catch is Discard {
+                coverage = counted
                 discards += 1
                 if index - tried > wanted * 10 { throw GaveUp() }
             } catch {
@@ -326,6 +380,7 @@ final class Evaluator {
             }
             remaining -= 1
             let casesBefore = cases
+            let counted = coverage
             if player == .refuter { refuter = Source(enumeration) } else { (refuter, prover) = (outer.refuter, Source(enumeration)) }
             do {
                 let instance = try catching { try player == .refuter ? draw(&refuter) : draw(&prover) }
@@ -334,6 +389,7 @@ final class Evaluator {
                 if player == .refuter, quantifier.isSettled(by: finding.verdict) {
                     found(.success(finding))
                 } else if finding.isVacuous {
+                    coverage = counted
                     discards += 1
                     onlyVacuous = tried == 0
                     // It does not help the prover, who then cannot claim to have tried it.
@@ -349,8 +405,10 @@ final class Evaluator {
                     if combined != verdict { (verdict, decisive) = (combined, finding) }
                 }
             } catch is Discard {
+                coverage = counted
                 discards += 1
             } catch is TooLong {
+                coverage = counted
             } catch let error as Thrown where player == .refuter {
                 cases += 1
                 found(.failure(error))

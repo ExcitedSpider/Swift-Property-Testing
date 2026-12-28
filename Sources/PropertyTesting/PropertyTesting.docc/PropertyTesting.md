@@ -40,6 +40,7 @@ result means, and pitfalls. This reference lists every declaration.
 - ``check(_:seed:cases:shrinkLimit:replaying:)``
 - ``check(_:exhaustively:)``
 - ``Bound``
+- ``CheckReport``
 - ``PropertyFailure``
 - ``Verdict``
 
@@ -47,6 +48,11 @@ result means, and pitfalls. This reference lists every declaration.
 
 - ``Property``
 - ``Proposition``
+
+### What the cases cover
+
+- ``Proposition/covering(_:_:atLeast:)``
+- ``knownIssue(_:when:isIntermittent:_:)``
 
 ### Quantifiers
 
@@ -147,3 +153,7 @@ If both models have one type or share a protocol, write each step once.
 - ``Gen``
 - ``Source``
 - ``Discard``
+
+### Reports
+
+- ``CustomReportStringConvertible``
