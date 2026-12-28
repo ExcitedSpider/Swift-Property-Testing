@@ -4,7 +4,7 @@ Check that a type behaves exactly like one you trust, and state rules about valu
 
 ## Overview
 
-Write what should be true, as a formula. ``check(_:seed:cases:replaying:)`` looks for a counterexample, shrinks it and
+Write what should be true, as a formula. ``check(_:seed:cases:shrinkLimit:replaying:)`` looks for a counterexample, shrinks it and
 throws it as an error, which fails the test:
 
 ```swift
@@ -37,7 +37,7 @@ result means, and pitfalls. This reference lists every declaration.
 
 ### Checking
 
-- ``check(_:seed:cases:replaying:)``
+- ``check(_:seed:cases:shrinkLimit:replaying:)``
 - ``check(_:exhaustively:)``
 - ``Bound``
 - ``PropertyFailure``

@@ -1,3 +1,4 @@
+import Foundation
 import PropertyExpectations
 import Testing
 
@@ -314,14 +315,14 @@ extension Report {
     @Test func everyAcceptedStepIsStrictlySimpler() {
         var last: [UInt64] = (0..<40).map { $0 * 31 }
         let start = last
-        let result = shrink(source(of: start), budget: 100_000) { candidate in
+        let result = shrink(source(of: start), limit: 100_000) { candidate in
             guard candidate.reduce(0, +) >= 500 else { return nil }
             #expect(isSimpler(candidate, than: last))
             last = candidate
             return source(of: candidate)
         }
         #expect(result.recording == [500])
-        #expect(!result.ranOutOfBudget)
+        #expect(!result.reachedLimit)
     }
 
     /// Two toggles can go, but neither can alone, and they are not neighbours.
@@ -343,7 +344,7 @@ extension Report {
             return toggles % 2 == 0 && toggles + work + 1 == found.count ? source : nil
         }
         let start = try #require(failing([1, 0, 1, 2, 2, 1, 0, 1, 4, 0]))
-        #expect(shrink(start, budget: 10_000, failing: failing).recording == [1, 2, 2, 1, 4, 0])
+        #expect(shrink(start, limit: 10_000, failing: failing).recording == [1, 2, 2, 1, 4, 0])
     }
 
     /// No part of [1], [2] fails, but one other step does. Its recording is longer.
@@ -368,16 +369,68 @@ extension Report {
     @Test(arguments: 0..<20)
     func shrinkingTerminates(seed: Int) {
         var rng = SeededRNG(seed: UInt64(seed))
-        let result = shrink(source(of: (0..<20).map { $0 * 31 }), budget: 1_000_000) { candidate in
+        let result = shrink(source(of: (0..<20).map { $0 * 31 }), limit: 1_000_000) { candidate in
             rng.below(3) == 0 ? source(of: candidate + Array(repeating: 9, count: rng.below(3))) : nil
         }
-        #expect(!result.ranOutOfBudget)
+        #expect(!result.reachedLimit)
     }
 
-    @Test func theBudgetIsKeptAndReported() {
-        let report = examine(forAll(.array(of: .int)) { $0.count < 5 }, seed: 1, shrinkBudget: 3)
-        #expect(!report.passes)
-        #expect(report.description.contains("in 3 runs (budget ran out"))
+    @Test func theLimitIsKeptAndReported() {
+        let property = forAll(.array(of: .int)) { $0.count < 5 }
+        func report(limit: Int) -> String {
+            do { try check(property, seed: 1, shrinkLimit: limit) } catch { return "\(error)" }
+            return "passed"
+        }
+        #expect(report(limit: 3).contains("in 3 runs (stopped at shrinkLimit, may not be minimal)"))
+        #expect(report(limit: 0).contains("in 0 runs (stopped at shrinkLimit, may not be minimal)"))
+        #expect(!report(limit: 20_000).contains("shrinkLimit"))
+    }
+
+    /// Zeros at the end make no difference, since replay reads 0 there anyway.
+    @Test func nothingIsReplayedTwice() {
+        var seen: Set<[UInt64]> = []
+        let start: [UInt64] = [3, 0, 0, 7, 0, 1, 7, 0, 0, 0, 0, 0]
+        let result = shrink(source(of: start), limit: 100_000) { candidate in
+            var key = candidate
+            while key.last == 0 { key.removeLast() }
+            #expect(seen.insert(key).inserted, "\(candidate) again")
+            // Like a generator that always makes 12 choices.
+            let padded = candidate + Array(repeating: 0, count: max(0, 12 - candidate.count))
+            return padded.reduce(0, +) >= 10 ? source(of: padded) : nil
+        }
+        #expect(result.recording == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10])
+    }
+
+    /// A program made step by step in a loop, so shrinking does not know where a step
+    /// begins and ends. The numbers after it are always drawn, and mostly do not matter.
+    @Test(arguments: 0..<10)
+    func handWrittenLoopsShrinkWithinTheLimit(seed: Int) throws {
+        let programs = Gen<[String]> { source in
+            var registers = try (0..<16).map { _ in Int(try source.choose(upTo: 8)) }
+            var steps: [String] = []
+            for _ in 0..<(try source.choose(upTo: 7) + 1) {
+                let kind = try source.choose(upTo: 3)
+                let (a, b) = (Int(try source.choose(upTo: 3)), Int(try source.choose(upTo: 3)))
+                switch kind {
+                case 0: registers[a] = Int(try source.choose(upTo: 8))
+                case 1: registers[a] += registers[b]
+                case 2: registers[a] /= 2
+                // This step cannot always run.
+                default:
+                    guard registers[a] > registers[b] else { continue }
+                    registers[a] -= registers[b]
+                }
+                steps.append("\(kind) \(a) \(b) \(registers[a])")
+            }
+            for _ in 0..<40 { _ = try source.choose(upTo: 63) }
+            return steps
+        }
+        // Halving 7 is planted as the bug.
+        let report = examine(forAll(programs) { !$0.contains { $0.hasPrefix("2") && $0.hasSuffix(" 3") } }, seed: UInt64(seed))
+        let steps = try #require(report.evidence.first).components(separatedBy: ", ")
+        // The register is a 6 or 7 from the start, or a step before makes it one.
+        #expect(steps.count <= 2, "\(report)")
+        #expect(!report.description.contains("shrinkLimit"), "\(report)")
     }
 
     @Test func aDifferentFailureIsReported() {
@@ -438,7 +491,7 @@ extension Report {
                 ≡ left:  [1, 0]
                   right: [0, 1]
               seed 3, 1 cases, 0 discards
-              shrunk from 17 to 5 choices in 177 runs
+              shrunk from 17 to 5 choices in 43 runs
               replaying: [1, 1, 1, 0, 0]
             """)
     }

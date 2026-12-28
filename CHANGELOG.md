@@ -1,5 +1,20 @@
 # Changes
 
+## Unreleased
+
+Existing tests compile as before. Seeds and recordings from 0.4.0 lead to the same cases, but a failure can shrink to another
+counterexample.
+
+New:
+
+- `check` and `expect` take `shrinkLimit:`, how many times shrinking may run the property. The default is 20,000, as before.
+
+Changed:
+
+- Shrinking takes far fewer runs, so it reaches the limit less often. It no longer tries a case twice, and it lowers all numbers
+  before it looks for steps to remove again. On ten bugs planted in the Patricia tree, it takes less than half the runs.
+- When shrinking stops early, the report names `shrinkLimit`.
+
 ## 0.4.0
 
 Existing tests compile as before, and seeds and recordings from 0.3.0 lead to the same cases.

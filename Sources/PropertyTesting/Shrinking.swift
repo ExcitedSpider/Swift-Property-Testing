@@ -13,7 +13,7 @@ struct Shrunk {
     var source: Source
     var recording: [UInt64] { source.recording }
     var runs = 0
-    var ranOutOfBudget = false
+    var reachedLimit = false
 }
 
 /// Smaller numbers worth trying, smallest first: 0, each set bit cleared, and
@@ -61,22 +61,42 @@ private func simpleElements(like source: Source) -> [[UInt64]] {
     return result.sorted { isSimpler($0, than: $1) }
 }
 
+/// The same for two recordings that replay alike. Replay reads 0 where a recording has
+/// run out, so zeros at the end do not count. Unlike `Hasher`, it does not differ
+/// between processes.
+private func fingerprint(_ recording: [UInt64]) -> UInt64 {
+    let end = recording.lastIndex { $0 != 0 }.map { $0 + 1 } ?? 0
+    return recording[..<end].reduce(0) { hash, choice in
+        var mixer = SeededRNG(seed: hash ^ choice)
+        return mixer.next()
+    }
+}
+
 /// Simplifies a failing recording until no pass improves it.
 ///
 /// `failing` replays a candidate, and returns the choices actually made if that
 /// fails, or nil if not. Those can differ from the candidate, so they are what
-/// must be strictly simpler than the best so far. The result is a local minimum.
-func shrink(_ start: Source, budget: Int, failing: ([UInt64]) -> Source?) -> Shrunk {
+/// must be strictly simpler than the best so far. The result is a local minimum,
+/// unless `failing` has run `limit` times.
+func shrink(_ start: Source, limit: Int, failing: ([UInt64]) -> Source?) -> Shrunk {
     var best = Shrunk(source: start)
     let simpleElements = simpleElements(like: start)
+    /// What was replayed so far. It need not be replayed again: `best` only gets simpler,
+    /// so what was rejected once would be rejected now. Storing the recordings
+    /// themselves could take a gigabyte. If two had the same fingerprint, one would
+    /// not be tried.
+    var tried: Set<UInt64> = []
 
     /// `hasFewerElements` is for a candidate that can be simpler although it is longer.
     func attempt(_ candidate: [UInt64], hasFewerElements: Bool = false) -> Bool {
         guard hasFewerElements || isSimpler(candidate, than: best.recording) else { return false }
-        guard best.runs < budget else {
-            best.ranOutOfBudget = true
+        let fingerprint = fingerprint(candidate)
+        guard !tried.contains(fingerprint) else { return false }
+        guard best.runs < limit else {
+            best.reachedLimit = true
             return false
         }
+        tried.insert(fingerprint)
         best.runs += 1
         guard let actual = failing(candidate), isSimpler(actual, than: best.source) else { return false }
         best.source = actual
@@ -110,22 +130,32 @@ func shrink(_ start: Source, budget: Int, failing: ([UInt64]) -> Source?) -> Shr
     }
 
     /// Lowers a number everywhere it occurs, or in one place. The first is needed
-    /// when values must stay equal, such as a key used twice.
+    /// when values must stay equal, such as a key used twice. It goes through the whole
+    /// recording before blocks are deleted again, since that takes many more runs.
     func lowerValues() -> Bool {
+        var improved = false
         // Sorted, since a Set's order differs between processes.
         for value in Set(best.recording).sorted(by: >) {
             for lower in lowerings(of: value) {
-                if attempt(best.recording.map { $0 == value ? lower : $0 }) { return true }
+                if attempt(best.recording.map { $0 == value ? lower : $0 }) {
+                    improved = true
+                    break
+                }
             }
         }
-        for index in best.recording.indices {
+        var index = 0
+        while index < best.recording.count {
             for lower in lowerings(of: best.recording[index]) {
                 var candidate = best.recording
                 candidate[index] = lower
-                if attempt(candidate) { return true }
+                if attempt(candidate) {
+                    improved = true
+                    break
+                }
             }
+            index += 1
         }
-        return false
+        return improved
     }
 
     /// Lowers one number and every occurrence of another by the same amount, which
@@ -272,7 +302,7 @@ func shrink(_ start: Source, budget: Int, failing: ([UInt64]) -> Source?) -> Shr
         return false
     }
 
-    while !best.ranOutOfBudget,
+    while !best.reachedLimit,
         deleteBlocks() || lowerValues() || lowerTogether() || lowerAndDelete() || moveAmounts() || reorder()
             || lowerSomeEqual() || deleteAndRaise() || deleteTwoElements() || replaceTwoElements()
     {}

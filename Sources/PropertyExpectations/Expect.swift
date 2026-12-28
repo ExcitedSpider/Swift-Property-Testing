@@ -3,10 +3,10 @@ import Testing
 
 /// Like `check`, but records an issue at the calling line and lets the test go on.
 public func expect(
-    _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000, replaying recording: [UInt64]? = nil,
-    sourceLocation: SourceLocation = #_sourceLocation
+    _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000,
+    replaying recording: [UInt64]? = nil, sourceLocation: SourceLocation = #_sourceLocation
 ) {
-    record(sourceLocation) { try check(property, seed: seed, cases: cases, replaying: recording) }
+    record(sourceLocation) { try check(property, seed: seed, cases: cases, shrinkLimit: shrinkLimit, replaying: recording) }
 }
 
 /// Like `check(_:exhaustively:)`, but records an issue and lets the test go on.
