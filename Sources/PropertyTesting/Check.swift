@@ -1,4 +1,5 @@
-/// Throws a `PropertyFailure` unless the verdict on `property` passes.
+/// Throws a `PropertyFailure` unless the verdict on `property` passes. If it does, print the result to see
+/// how many cases there were, and the shares that `covering` asks for.
 ///
 /// - Parameters:
 ///   - property: What should be true.
@@ -10,12 +11,21 @@
 ///
 /// A trap in the code under test, such as an index out of range, ends the process
 /// without a report. To find such a case, pass a fixed `seed`.
+///
+/// The environment variables `PROPERTY_TESTING_SEED` and `PROPERTY_TESTING_CASES` win over `seed` and `cases`,
+/// except with `replaying`.
+@discardableResult
 public func check(
     _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000,
     replaying recording: [UInt64]? = nil
-) throws {
-    let report = examine(property, seed: seed, cases: cases, shrinkLimit: shrinkLimit, replaying: recording)
+) throws -> CheckReport {
+    // A recording is one case, which nothing else should change.
+    let settings = try Settings(seed: seed, cases: cases) { recording == nil ? environmentVariable($0) : nil }
+    var report = examine(
+        property, seed: settings.seed, cases: settings.cases, shrinkLimit: shrinkLimit, replaying: recording)
+    if let note = settings.note { report.notes.insert(note, at: 0) }
     if !report.passes { throw PropertyFailure(report: report) }
+    return CheckReport(report: report)
 }
 
 /// Tries every case up to `bound`, and throws a `PropertyFailure` unless all pass.
@@ -23,9 +33,18 @@ public func check(
 ///
 /// The counterexample in the report is the simplest one: no shorter sequence within
 /// the bound fails.
-public func check(_ property: some Proposition, exhaustively bound: Bound) throws {
+@discardableResult
+public func check(_ property: some Proposition, exhaustively bound: Bound) throws -> CheckReport {
     let report = examine(property, exhaustively: bound)
     if !report.passes { throw PropertyFailure(report: report) }
+    return CheckReport(report: report)
+}
+
+/// What a check that passed found. Its description has the verdict, the number of cases and discards, the
+/// shares that `covering` asks for, and the cases skipped by `knownIssue`.
+public struct CheckReport: CustomStringConvertible {
+    package let report: Report
+    public var description: String { report.description }
 }
 
 /// What a failed check throws. Its description is the report: the verdict, the shrunk counterexample and how
@@ -43,6 +62,10 @@ package struct Report: CustomStringConvertible {
         case vacuous
         /// The verdict would pass, but these requirements of operations were never met.
         case neverEnabled([String])
+        /// The verdict would pass, but these known issues did not appear.
+        case missingIssues([String])
+        /// The verdict would pass, but there were too few cases of these classes.
+        case tooFew([String])
         case gaveUp
         /// An exhaustive check needed too many cases. It covered every one with
         /// sequences up to `length`, if any.
@@ -73,6 +96,8 @@ package struct Report: CustomStringConvertible {
         case .threw(let error): "threw \(error)"
         case .vacuous: "vacuous: the left side of a ==> never held, or a forAll never had an element"
         case .neverEnabled(let names): "vacuous: \(names.joined(separator: "; "))"
+        case .missingIssues(let absences): "known issue \(absences.joined(separator: "; "))"
+        case .tooFew(let shares): "too few cases: \(shares.joined(separator: "; "))"
         case .gaveUp: "gave up: too many samples were discarded"
         case .cutShort(nil): "incomplete: stopped before every case was tried"
         case .cutShort(let length?):
@@ -81,12 +106,19 @@ package struct Report: CustomStringConvertible {
     }
 
     package var description: String {
-        var lines = [headline] + evidence.map { "  " + $0 }
+        var lines = [headline] + evidence.flatMap { Self.indented("  " + $0) }
         let search = bound.map { "every case up to length \($0.length) with \($0.values) value\($0.values == 1 ? "" : "s")" } ?? "seed \(seed)"
         lines.append("  \(search), \(cases) cases, \(discards) discards")
         lines += notes.map { "  " + $0 }
         if !recording.isEmpty { lines.append("  replaying: \(recording)") }
         return lines.joined(separator: "\n")
+    }
+
+    /// The lines of a text, all with the indentation of the first one.
+    private static func indented(_ text: String) -> [String] {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let indentation = String(repeating: " ", count: text.prefix { $0 == " " }.count + 2)
+        return [String(lines[0])] + lines.dropFirst().map { $0.isEmpty ? "" : indentation + $0 }
     }
 }
 
@@ -165,6 +197,16 @@ package func examine(_ property: some Proposition, exhaustively bound: Bound) ->
 extension Report {
     /// Sets the outcome and the evidence. Returns the counterexample if there is one.
     fileprivate mutating func evaluate(_ formula: Formula, _ evaluator: Evaluator, isReplay: Bool) -> Failure? {
+        let failure = judge(formula, evaluator, isReplay: isReplay)
+        // After a counterexample, the shares would be those of a search that stopped early.
+        if failure == nil { notes += evaluator.shares.map(\.text) }
+        notes += evaluator.knownIssueCounts.filter { $0.skipped > 0 }.map {
+            "skipped \($0.skipped) case\($0.skipped == 1 ? "" : "s") with known issue \($0.name)"
+        }
+        return failure
+    }
+
+    private mutating func judge(_ formula: Formula, _ evaluator: Evaluator, isReplay: Bool) -> Failure? {
         do {
             let finding = try evaluator.evaluate(formula)
             outcome = .settled(finding.verdict)
@@ -175,6 +217,12 @@ extension Report {
             if finding.verdict.passes, !isReplay {
                 if evaluator.hasUnexercisedPart { outcome = .vacuous }
                 else if !evaluator.neverEnabled.isEmpty { outcome = .neverEnabled(evaluator.neverEnabled) }
+                else {
+                    let absences = evaluator.knownIssueCounts.compactMap(\.absence)
+                    let missing = evaluator.shares.filter { !$0.isEnough }.map(\.text)
+                    if !absences.isEmpty { outcome = .missingIssues(absences) }
+                    else if !missing.isEmpty { outcome = .tooFew(missing) }
+                }
             }
         } catch let thrown as Thrown {
             outcome = .threw(thrown.error)

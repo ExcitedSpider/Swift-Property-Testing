@@ -80,3 +80,25 @@ let evenOrText: Gen<String> = .oneOf(
 @Test func reversingTwiceChangesNothing() throws {
     try check(∀(lists, { xs in Array(xs.reversed().reversed()) ≡ xs }), exhaustively: Bound(length: 4, values: 5))
 }
+
+@Test func readOverWriteMeetsEqualKeys() throws {
+    let report = try check(∀(dictionaries, keys, keys, .int, { d, k, j, v in
+        var updated = d
+        updated[k] = v
+        return (updated[j] ≡ (j == k ? v : d[j]))
+            .covering("same key", j == k, atLeast: 0.05)
+            .covering("new key", d[k] == nil)
+    }))
+    print(report)
+}
+
+/// Stores a number as a `Double`, which has 53 bits for its digits.
+func storedAndRead(_ x: Int) -> Int? { Int(exactly: Double(x)) }
+
+@Test func storingKeepsTheNumber() throws {
+    try check(∀(.int, { x in
+        knownIssue("#12: large numbers are rounded", when: x.magnitude > 1 << 53) {
+            storedAndRead(x) ≡ x
+        }
+    }))
+}

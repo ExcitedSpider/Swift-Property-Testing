@@ -103,6 +103,7 @@ private indirect enum Sentence {
             case .gaveUp: tally.outcomes["gaveUp", default: 0] += 1
             case .cutShort: Issue.record("this is not an exhaustive check")
             case .neverEnabled: Issue.record("there are no operations")
+            case .missingIssues, .tooFew: Issue.record("there are no known issues or classes")
             case .threw(let error): Issue.record(error)
             }
         }

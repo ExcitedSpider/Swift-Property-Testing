@@ -8,12 +8,19 @@ counterexample.
 New:
 
 - `check` and `expect` take `shrinkLimit:`, how many times shrinking may run the property. The default is 20,000, as before.
+- `.covering("same key", j == k, atLeast: 0.05)` on a claim counts the cases where a condition holds, and fails the check if they
+  are too few. `check` now returns a report to print, with these shares and the number of discards.
+- `knownIssue("#12", when: …) { claim }` skips a known bug and keeps searching. The check fails once the bug no longer appears.
+- The environment variables `PROPERTY_TESTING_SEED` and `PROPERTY_TESTING_CASES` win over the seed and the number of cases in the
+  tests.
+- A type that conforms to `CustomReportStringConvertible` has its own text in reports.
 
 Changed:
 
 - Shrinking takes far fewer runs, so it reaches the limit less often. It no longer tries a case twice, and it lowers all numbers
   before it looks for steps to remove again. On ten bugs planted in the Patricia tree, it takes less than half the runs.
 - When shrinking stops early, the report names `shrinkLimit`.
+- Reports show a long text with several lines as lines, not with `\n` in it.
 
 ## 0.4.0
 

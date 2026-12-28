@@ -428,6 +428,60 @@ any x where P is false is a counterexample to ∀x. ¬(P → Q).
 
 `proved` assumes that the code under test is deterministic. Passing tests are bounded evidence, not proof.
 
+## What the cases cover
+
+A check passes easily if its cases miss what matters. `covering` counts those that belong to a class, and `atLeast` fails
+the check if they are too few:
+
+```swift
+@Test func readOverWriteMeetsEqualKeys() throws {
+    let report = try check(∀(dictionaries, keys, keys, .int, { d, k, j, v in
+        var updated = d
+        updated[k] = v
+        return (updated[j] ≡ (j == k ? v : d[j]))
+            .covering("same key", j == k, atLeast: 0.05)
+            .covering("new key", d[k] == nil)
+    }))
+    print(report)
+}
+```
+
+`check` returns a report. Printing it shows the shares, and how many cases were discarded:
+
+```text
+passed: no counterexample found
+  ∀ has no counterexample in 1000 samples
+  seed 1, 1000 cases, 0 discards
+  10.0% same key (at least 5% required)
+  49.4% new key
+```
+
+- **The share varies with the seed,** so a minimum close to the usual share fails at random. Half of it is safe with 1,000 cases.
+- Only cases that reach the claim count. Discarded ones do not, and neither do those where the left side of a `⇒` is false.
+- An exhaustive check needs just one such case, whatever `atLeast` says.
+- It does not work for the sequences of `equivalent` and `runs`, which have no variable to write a condition on, or in `ensuring`.
+
+### Known issues
+
+A search stops at the first counterexample, so a bug that you already know hides the others. `knownIssue` skips it:
+
+```swift
+@Test func storingKeepsTheNumber() throws {
+    try check(∀(.int, { x in
+        knownIssue("#12: large numbers are rounded", when: x.magnitude > 1 << 53) {
+            storedAndRead(x) ≡ x
+        }
+    }))
+}
+```
+
+- **A case is skipped if the claim fails and the condition holds.** Any other failure is a counterexample, and shrinking does
+  not turn it into the known one. Another bug that meets the condition is skipped too, so keep the condition narrow.
+- **If the issue does not appear, the check fails.** The report says whether cases met the condition but none failed, so that
+  the bug may be fixed, or whether no case met it. For a rare bug, `isIntermittent: true` lets the check pass.
+- Skipped cases count as discards, and the report says how many there were.
+- It belongs in the body of a ∀ or ∃. For a step of `equivalent` or `runs`, use `when`.
+
 ## Every case up to a bound
 
 `check` normally draws random cases. With `exhaustively`, it tries all of them, up to a limit on the size:
@@ -496,7 +550,7 @@ try check(property, replaying: [1, 1, 1, 0, 0])      // only the counterexample 
 try check(property, exhaustively: Bound(length: 4, values: 3))   // every case up to a bound
 ```
 
-`check` throws, which ends the test. `expect`, from `PropertyExpectations`, takes the same arguments, but records an issue at
+`check` throws, which ends the test. If it passes, it returns [a report](#what-the-cases-cover) that you can print. `expect`, from `PropertyExpectations`, takes the same arguments, but records an issue at
 its line and goes on.
 
 - **Search order.** Neighbouring quantifiers of the same kind share samples: ∀x ∀y tries 1,000 pairs. Alternating
@@ -507,6 +561,30 @@ its line and goes on.
   It runs the property at most 20,000 times. If it needs more, the report says that it stopped at `shrinkLimit`, which you
   can raise. An inconclusive result is not shrunk, since it is not a counterexample. An exhaustive check does not need to shrink.
 - **A seed** repeats a run only with the same version of the library.
+
+### Longer runs without editing the tests
+
+```sh
+PROPERTY_TESTING_SEED=4 PROPERTY_TESTING_CASES=40000 swift test --filter readOverWrite
+```
+
+- These variables win over a `seed` and `cases` in the test. The report shows both values, so a failure can be repeated.
+- With `replaying`, and in an exhaustive check, they have no effect.
+- A value that is not a valid number fails the check. An empty one counts as not set.
+- Use `--filter`: the number holds for every search, so a sampled ∀x ∃y can take 40,000 × 40,000 evaluations.
+
+### Your own text for a value
+
+If the description of a type is too long for a report, or says too little, give it another one in your tests:
+
+```swift
+extension Route: CustomReportStringConvertible {
+    var reportDescription: String { "route to \(target)" }
+}
+```
+
+Reports use it wherever they show such a value, also inside arrays, sets, dictionaries, optionals and tuples, but not inside
+other types. `description` stays as it is.
 
 ## Swift pitfalls
 

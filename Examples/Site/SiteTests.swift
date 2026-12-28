@@ -53,6 +53,19 @@ private func behavesLikeArray(planting bug: RingQueue.Bug) -> Property {
         })
 }
 
+/// The property in Examples/Properties that counts cases with equal keys.
+private var readOverWriteMeetsEqualKeys: Property {
+    let keys = Gen.int(in: 0...9)
+    let dictionaries = Gen.array(of: keys).map { Dictionary($0.map { ($0, $0) }, uniquingKeysWith: { $1 }) }
+    return ∀(dictionaries, keys, keys, .int, { d, k, j, v in
+        var updated = d
+        updated[k] = v
+        return (updated[j] ≡ (j == k ? v : d[j]))
+            .covering("same key", j == k, atLeast: 0.05)
+            .covering("new key", d[k] == nil)
+    })
+}
+
 private func websiteReports() throws -> [String] {
     try [
         report { try check(behavesLikeArray(planting: .growsWithoutUnwrapping), seed: $0) },
@@ -108,8 +121,11 @@ private func blocks(ofReadme readme: String, in language: String) -> [String] {
     let tests = blocks(ofReadme: readme, in: "swift").filter { $0.contains("@Test func") }
     #expect(!tests.isEmpty)
     for text in tests { #expect(sources.contains { contains($0, text) }, "not in any example:\n\(text)") }
-    let real = try report { try check(behavesLikeArray(planting: .growsWithoutUnwrapping), seed: $0) }
+    let reports = try [
+        report { try check(behavesLikeArray(planting: .growsWithoutUnwrapping), seed: $0) },
+        check(readOverWriteMeetsEqualKeys, seed: 1).description,
+    ]
     let shown = blocks(ofReadme: readme, in: "text")
     #expect(!shown.isEmpty)
-    for text in shown { #expect(contains(real, text), "not a real report:\n\(text)") }
+    for text in shown { #expect(reports.contains { contains($0, text) }, "not a real report:\n\(text)") }
 }
