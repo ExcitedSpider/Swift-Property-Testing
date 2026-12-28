@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+Changed:
+
+- When `◇` or `until` fails, the report shows the last states of the run, with equal neighbours on one line.
+
 ## 0.3.0
 
 Existing tests compile as before, and seeds and recordings from 0.2.0 lead to the same cases.

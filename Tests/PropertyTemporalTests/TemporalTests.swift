@@ -167,6 +167,33 @@ private struct Server {
         #expect(report.evidence == ["∀ fails for add(1); add(3)", "  □ fails for state 2: 4"])
     }
 
+    /// When ◇ or `until` fails, no one state is to blame, so the report shows the last ones.
+    @Test func reportsShowTheEndOfTheRun() {
+        func counter(closing: Bool) -> Runs<Int> {
+            runs(of: 0) {
+                for n in 1...5 { if closing { PropertyTemporal.closing("add \(n)", times: 1) { $0 += 1 } } }
+                if closing { PropertyTemporal.closing("wait", times: 3) { _ in } }
+                operation("add", when: { $0 >= 0 }) { $0 += 1 }
+            }
+        }
+        // Only the last four, and equal neighbours together.
+        let end = ["state 2: 2", "state 3: 3", "state 4: 4", "states 5 to 8: 5"]
+        let run = "∀ fails for " + (1...5).map { "closing: add \($0)() × 1; " }.joined() + "closing: wait() × 3"
+        let small = atom { $0 < 9 }
+        #expect(examine(counter(closing: true) ⊨ ◇{ $0 < 0 }, seed: 1).evidence
+            == [run, "  ◇ holds for none of 9"] + end.map { "    " + $0 })
+        #expect(examine(counter(closing: true) ⊨ small.until(atom { $0 < 0 }), seed: 1).evidence
+            == [run, "  until holds for none of 9"] + end.map { "    " + $0 })
+
+        // Also when the run could go on. Nothing is shrunk then.
+        let open = [◇{ $0 < 0 }, atom { $0 >= 0 }.until(atom { $0 < 0 })]
+        for claim in open {
+            let report = examine(runs(of: 7) { operation("wait") { _ in } } ⊨ claim, seed: 1)
+            #expect(report.headline.hasPrefix("inconclusive"))
+            #expect(report.evidence.last!.hasSuffix(": 7"), "\(report)")
+        }
+    }
+
     /// A state that a skipped step repeated would refute ○, and a wrong call the rest.
     @Test func conditionsInRuns() {
         func countdown(from start: Int) -> Runs<Int> {

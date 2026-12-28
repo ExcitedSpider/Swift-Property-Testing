@@ -261,9 +261,13 @@ let rows = Gen.array(of: text, count: 1...5)</code></pre>
 }</code></pre>
 <pre class="report" data-check="report"><code>refuted
   ∀ fails for type("s"); type("sw"); receive(1); closing: receive() × 100
-    ◇ holds for none of 5</code></pre>
+    ◇ holds for none of 5
+      state 1: SearchScreen(typed: "s", shown: "", pending: ["s"])
+      state 2: SearchScreen(typed: "sw", shown: "", pending: ["s", "sw"])
+      state 3: SearchScreen(typed: "sw", shown: "sw", pending: ["s"])
+      state 4: SearchScreen(typed: "sw", shown: "s", pending: [])</code></pre>
   </div>
-  <p>Type "s", then "sw". The second response arrives first, then the first one replaces it, and the screen stays wrong. (◇ means "eventually".) The fix is to ignore a response to an old query:</p>
+  <p>Type "s", then "sw". The second response arrives first, then the first one replaces it, and the screen stays wrong, as the last states show. (◇ means "eventually".) The fix is to ignore a response to an old query:</p>
 <pre data-check="code"><code>if query == typed { shown = query }</code></pre>
   <p class="note">You also have <code>next</code> and <code>until</code>. The events run one after another on a value type, so this tests your logic under many orders of events. It does not run threads or tasks.</p>
 </div></section>

@@ -43,7 +43,11 @@ public func always<S>(_ p: Temporal<S>) -> Temporal<S> {
 /// ◇p: from here on, p holds in some state. On an unfinished run it can be proved
 /// but not refuted.
 public func eventually<S>(_ p: Temporal<S>) -> Temporal<S> {
-    Temporal { run in .finite(.exists, states(run, "◇", isComplete: run.isComplete, p)) }
+    Temporal { run in
+        var domain = states(run, "◇", isComplete: run.isComplete, p)
+        domain.context = { lastStates(of: run) }
+        return .finite(.exists, domain)
+    }
 }
 
 /// ○p: there is a next state, and p holds there. False in the last state of a
@@ -71,12 +75,15 @@ extension Temporal {
                     return .and(try q.formula(run.from(index))) { .finite(.forAll, earlier) }
                 })
             }
-            let reached = Formula.finite(
-                .exists, Domain(count: run.states.count, instances: AnySequence(instances), symbol: "until"))
+            var domain = Domain(count: run.states.count, instances: AnySequence(instances), symbol: "until")
+            domain.context = { lastStates(of: run) }
+            let reached = Formula.finite(.exists, domain)
             if run.isComplete { return reached }
             // q may still come, but only if p has held so far.
             return .or(reached) {
-                .and(.finite(.forAll, states(run, "until", isComplete: true, self))) { .open(.notProved) }
+                .and(.finite(.forAll, states(run, "until", isComplete: true, self))) {
+                    .open(.notProved, context: { lastStates(of: run) })
+                }
             }
         }
     }
@@ -89,6 +96,26 @@ private func states<S>(_ run: Suffix<S>, _ symbol: String, isComplete: Bool, _ p
             Instance(values: { "state \(index): \(describe(run.states[index]))" }, body: { try p.formula(run.from(index)) })
         }),
         isComplete: isComplete, symbol: symbol)
+}
+
+/// The end of a run for a report, with equal neighbours on one line. It shows what kept
+/// changing, or that nothing did.
+private func lastStates<S>(of run: Suffix<S>) -> [String] {
+    let shown = 4
+    var groups: [(first: Int, last: Int, text: String)] = []
+    for index in run.states.indices.reversed() {
+        let text = describe(run.states[index])
+        if let group = groups.last, group.text == text {
+            groups[groups.count - 1].first = index
+        } else if groups.count < shown {
+            groups.append((index, index, text))
+        } else {
+            break
+        }
+    }
+    return groups.reversed().map { first, last, text in
+        (first == last ? "state \(first)" : "states \(first) to \(last)") + ": \(text)"
+    }
 }
 
 // MARK: - Notation
