@@ -276,7 +276,7 @@ let rows = Gen.array(of: text, count: 1...5)</code></pre>
   <h2>Write your first property</h2>
   <div class="two">
     <div><p>Add the package, and the product to your test target:</p>
-<pre data-check="none"><code>.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.3.0")
+<pre data-check="none"><code>.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.4.0")
 
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")</code></pre>
     <p>Rules about time are in a second product, <code>PropertyTemporal</code>.</p></div>
@@ -303,7 +303,7 @@ import Testing
     <li>With random inputs, it is good evidence, not a proof. A rare case can be missed.</li>
     <li>If you list every value, as in <code>forAll(in: 0...255)</code>, it covers all of them. You can also ask for <a href="https://github.com/ExcitedSpider/Swift-Property-Testing#every-case-up-to-a-bound">every case up to a bound</a>.</li>
     <li>A crash in your code, such as an index out of range, ends the test process, so there is no report. Use a fixed seed to find the case again.</li>
-    <li>It does not test <code>async</code> code or real threads. <a href="https://github.com/ExcitedSpider/Swift-Property-Testing#other-libraries">Other Swift libraries</a> do.</li>
+    <li>It does not run <code>async</code> code or real threads, as <a href="https://github.com/ExcitedSpider/Swift-Property-Testing#other-libraries">other Swift libraries</a> do. You can run such code yourself, and check the events that you recorded.</li>
   </ul>
   <p class="note">The code samples on this page are compiled, and the reports compared with real runs, whenever the library's tests run.</p>
 </div></section>

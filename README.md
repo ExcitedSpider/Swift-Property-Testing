@@ -72,13 +72,13 @@ theorem is [proved](#what-a-result-means), not only tested.
 
 It needs Swift 6 and has no third-party dependencies.
 
-> **Status:** this is 0.3.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
+> **Status:** this is 0.4.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
 
 ## Adding it to a package
 
 ```swift
 // In `dependencies` of the package:
-.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.3.0")
+.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.4.0")
 
 // In `dependencies` of a test target:
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")
@@ -342,6 +342,8 @@ var servers: Runs<Server> {
 | `◇p` | `eventually(p)` | p holds there or later |
 | `○p` | `next(p)` | there is a next state, and p holds in it |
 | | `p.until(q)` | q holds there or later, and p in every state before that |
+| `□(step { s, t in … })` | `always(step { … })` | the condition holds for every two consecutive states from there on |
+| `◇(step { s, t in … })` | `eventually(step { … })` | the condition holds for some two consecutive states from there on |
 
 `atom` turns a condition on a state into a proposition. Naming it keeps the formula short. The state's type is needed
 there, since nothing else in that line tells Swift. For a single use, `□{ … }`, `◇{ … }` and `○{ … }` take a condition directly.
@@ -351,12 +353,44 @@ first state where its condition does not hold.
 
 The state must be a value type, because a run keeps a copy of every state.
 
+**Steps.** `step` compares a state with the one after it:
+
+```swift
+@Test func servedNeverGoesDown() throws {
+    try check(servers ⊨ □(step { before, after in before.served <= after.served }))
+}
+```
+
+The last state has none after it, so a `step` is not a formula that holds in a state. Only `□` and `◇` take it. If no run
+has two states, `□(step { … })` fails as vacuous.
+
+**Recorded runs.** Code that runs by itself, such as a loop with tasks, cannot be driven by `runs`. Record its states or
+events in an array, and check that with `trace`:
+
+```swift
+@Test func cancellationIsHandled() async throws {
+    var events: [Event] = []
+    await runWorker(cancelAfter: 3) { events.append($0) }
+
+    let cancelRequested = atom { $0 == Event.cancelRequested }
+    let cancelled = atom { $0 == Event.cancelled }
+    try check(trace(events, isComplete: true) ⊨ □(cancelRequested ⇒ ◇cancelled))
+}
+```
+
+- The result is about this one run. Another run may take another order.
+- Say `isComplete: true` if nothing more could happen. Without it, a `◇` that was not met is inconclusive. That fails the
+  check too, but inside a ∀ over a generator it is not shrunk.
+- An empty trace fails the check, also under `¬`.
+
 **Finite runs.** Whether `◇p` can fail depends on whether the run is over:
 
 - With a `closing` step, repeated at the end of every run, a run is **complete**. The formula has its finite-trace
   meaning (LTLf), so `◇p` is refuted if p has not held by the end. It means "within that many closing steps".
 - Without one, a run is **the start of a longer one**. `□p` can be refuted but not proved, and `◇p` proved but not refuted.
-  An open `◇p` is inconclusive.
+  An open `◇p` is inconclusive. On the left of a `⇒`, it is not known to be false, so the `⇒` does not count as vacuous.
+
+A `trace` with `isComplete: true` is complete, and any other is the start of a longer run.
 
 ## What a result means
 
@@ -508,7 +542,7 @@ every step, checks old copies without extra code, can try [every case up to a bo
 | Path | Contents |
 | --- | --- |
 | `Sources/PropertyTesting` | The library. Read `Symbols`, `Verdict` and `Evaluator` first. |
-| `Sources/PropertyTemporal` | Temporal logic: `□ ◇ ○ ⊨`, `until`, `atom` and `runs`. |
+| `Sources/PropertyTemporal` | Temporal logic: `□ ◇ ○ ⊨`, `until`, `atom`, `step`, `runs` and `trace`. |
 | `Sources/PropertyExpectations` | `expect`, the only part that imports Testing. |
 | `docs` | The website. `scripts/build-api-reference.sh` adds the API reference, which is built from the comments in `Sources`. |
 | `Examples/Site`, `Examples/RingQueue`, `Examples/RingQueueTests` | The examples on the website, and a test that it shows what they really do. |

@@ -100,7 +100,7 @@ private func states<S>(_ run: Suffix<S>, _ symbol: String, isComplete: Bool, _ p
 
 /// The end of a run for a report, with equal neighbours on one line. It shows what kept
 /// changing, or that nothing did.
-private func lastStates<S>(of run: Suffix<S>) -> [String] {
+func lastStates<S>(of run: Suffix<S>) -> [String] {
     let shown = 4
     var groups: [(first: Int, last: Int, text: String)] = []
     for index in run.states.indices.reversed() {

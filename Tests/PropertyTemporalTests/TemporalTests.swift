@@ -8,11 +8,13 @@ private indirect enum Sentence {
     case below(Int)
     case not(Sentence), and(Sentence, Sentence), or(Sentence, Sentence), implies(Sentence, Sentence)
     case always(Sentence), eventually(Sentence), next(Sentence), until(Sentence, Sentence)
+    /// Every step, or some step, goes up.
+    case alwaysRises, eventuallyRises
 
     static func random(_ rng: inout SeededRNG, depth: Int) -> Sentence {
         if depth == 0 || rng.below(6) == 0 { return .below(rng.below(4)) }
         func sub() -> Sentence { random(&rng, depth: depth - 1) }
-        switch rng.below(8) {
+        switch rng.below(10) {
         case 0: return .not(sub())
         case 1: return .and(sub(), sub())
         case 2: return .or(sub(), sub())
@@ -20,6 +22,8 @@ private indirect enum Sentence {
         case 4: return .always(sub())
         case 5: return .eventually(sub())
         case 6: return .next(sub())
+        case 7: return .alwaysRises
+        case 8: return .eventuallyRises
         default: return .until(sub(), sub())
         }
     }
@@ -37,6 +41,8 @@ private indirect enum Sentence {
         case .eventually(let p): return p.holds(trace) || (!rest.isEmpty && holds(rest))
         case .next(let p): return !rest.isEmpty && p.holds(rest)
         case .until(let p, let q): return q.holds(trace) || (p.holds(trace) && !rest.isEmpty && holds(rest))
+        case .alwaysRises: return zip(trace, rest).allSatisfy { $0 < $1 }
+        case .eventuallyRises: return zip(trace, rest).contains { $0 < $1 }
         }
     }
 
@@ -51,6 +57,8 @@ private indirect enum Sentence {
         case .eventually(let p): ◇p.temporal
         case .next(let p): ○p.temporal
         case .until(let p, let q): p.temporal.until(q.temporal)
+        case .alwaysRises: □(step { $0 < $1 })
+        case .eventuallyRises: ◇(step { $0 < $1 })
         }
     }
 }

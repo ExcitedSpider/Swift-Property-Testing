@@ -34,6 +34,11 @@ start of a longer one, and such a `◇p` is inconclusive. The
 - ``Runs``
 - ``⊨(_:_:)``
 
+### Recorded runs
+
+- ``trace(_:isComplete:)``
+- ``Trace``
+
 ### Operations
 
 - ``Action``
@@ -54,6 +59,8 @@ start of a longer one, and such a `◇p` is inconclusive. The
 - ``eventually(_:)``
 - ``○(_:)``
 - ``next(_:)``
+- ``step(_:)``
+- ``Step``
 
 ### Connectives
 
