@@ -25,7 +25,7 @@ package indirect enum Formula {
     case sampled(Quantifier, (inout Source) throws -> Instance)
     case finite(Quantifier, Domain)
     /// Not known either way: what lies after the end of an unfinished run.
-    case open(Verdict)
+    case open(Verdict, context: () -> [String] = { [] })
     /// Has the truth value of the formula, and says which requirements of its steps
     /// were ever met.
     case conditions([Requirement: Bool], Formula)
@@ -62,6 +62,8 @@ package struct Domain {
     package var mustBeExercised = true
     /// How reports write the quantifier, if not as ∀ or ∃.
     package var symbol: String?
+    /// Lines for a report when no element settled the quantifier, such as the end of the run.
+    package var context: () -> [String] = { [] }
 
     package init(count: Int, instances: AnySequence<Instance>, isComplete: Bool = true, symbol: String? = nil) {
         self.count = count

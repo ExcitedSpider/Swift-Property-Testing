@@ -124,8 +124,8 @@ final class Evaluator {
         case .truth(let value, let evidence):
             return Finding(verdict: value ? .proved : .refuted, evidence: evidence)
 
-        case .open(let verdict):
-            return Finding(verdict: verdict) { ["the run ended before this was settled"] }
+        case .open(let verdict, let context):
+            return Finding(verdict: verdict) { ["the run ended before this was settled"] + context().map { "  " + $0 } }
 
         case .conditions(let held, let inner):
             conditions[place, default: [:]].merge(held) { $0 || $1 }
@@ -187,6 +187,7 @@ final class Evaluator {
                 [symbol + (quantifier == .forAll ? " holds for all " : " holds for none of ")
                     + "\(domain.count - rejected)" + (rejected == 0 ? "" : " that were not rejected")
                     + (isComplete ? "" : ", but the run could go on")]
+                    + domain.context().map { "  " + $0 }
             }
             var evaluated = false
             var allVacuous = true

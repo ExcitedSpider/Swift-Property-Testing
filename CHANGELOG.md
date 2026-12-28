@@ -1,5 +1,18 @@
 # Changes
 
+## 0.4.0
+
+Existing tests compile as before, and seeds and recordings from 0.3.0 lead to the same cases.
+
+New:
+
+- `trace(states, isComplete:) ⊨ p` checks a run that you recorded, such as the events of a loop that runs by itself.
+- `□(step { before, after in … })` and `◇(step { … })` compare a state with the one after it.
+
+Changed:
+
+- When `◇` or `until` fails, the report shows the last states of the run, with equal neighbours on one line.
+
 ## 0.3.0
 
 Existing tests compile as before, and seeds and recordings from 0.2.0 lead to the same cases.

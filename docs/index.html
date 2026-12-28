@@ -261,9 +261,13 @@ let rows = Gen.array(of: text, count: 1...5)</code></pre>
 }</code></pre>
 <pre class="report" data-check="report"><code>refuted
   ∀ fails for type("s"); type("sw"); receive(1); closing: receive() × 100
-    ◇ holds for none of 5</code></pre>
+    ◇ holds for none of 5
+      state 1: SearchScreen(typed: "s", shown: "", pending: ["s"])
+      state 2: SearchScreen(typed: "sw", shown: "", pending: ["s", "sw"])
+      state 3: SearchScreen(typed: "sw", shown: "sw", pending: ["s"])
+      state 4: SearchScreen(typed: "sw", shown: "s", pending: [])</code></pre>
   </div>
-  <p>Type "s", then "sw". The second response arrives first, then the first one replaces it, and the screen stays wrong. (◇ means "eventually".) The fix is to ignore a response to an old query:</p>
+  <p>Type "s", then "sw". The second response arrives first, then the first one replaces it, and the screen stays wrong, as the last states show. (◇ means "eventually".) The fix is to ignore a response to an old query:</p>
 <pre data-check="code"><code>if query == typed { shown = query }</code></pre>
   <p class="note">You also have <code>next</code> and <code>until</code>. The events run one after another on a value type, so this tests your logic under many orders of events. It does not run threads or tasks.</p>
 </div></section>
@@ -272,7 +276,7 @@ let rows = Gen.array(of: text, count: 1...5)</code></pre>
   <h2>Write your first property</h2>
   <div class="two">
     <div><p>Add the package, and the product to your test target:</p>
-<pre data-check="none"><code>.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.3.0")
+<pre data-check="none"><code>.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.4.0")
 
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")</code></pre>
     <p>Rules about time are in a second product, <code>PropertyTemporal</code>.</p></div>
@@ -299,7 +303,7 @@ import Testing
     <li>With random inputs, it is good evidence, not a proof. A rare case can be missed.</li>
     <li>If you list every value, as in <code>forAll(in: 0...255)</code>, it covers all of them. You can also ask for <a href="https://github.com/ExcitedSpider/Swift-Property-Testing#every-case-up-to-a-bound">every case up to a bound</a>.</li>
     <li>A crash in your code, such as an index out of range, ends the test process, so there is no report. Use a fixed seed to find the case again.</li>
-    <li>It does not test <code>async</code> code or real threads. <a href="https://github.com/ExcitedSpider/Swift-Property-Testing#other-libraries">Other Swift libraries</a> do.</li>
+    <li>It does not run <code>async</code> code or real threads, as <a href="https://github.com/ExcitedSpider/Swift-Property-Testing#other-libraries">other Swift libraries</a> do. You can run such code yourself, and check the events that you recorded.</li>
   </ul>
   <p class="note">The code samples on this page are compiled, and the reports compared with real runs, whenever the library's tests run.</p>
 </div></section>
