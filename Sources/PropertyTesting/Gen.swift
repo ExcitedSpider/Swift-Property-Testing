@@ -57,6 +57,51 @@ public struct Gen<T>: Sendable {
         }
     }
 
+    /// Steps that depend on the state so far, such as the instructions of a program that is
+    /// built by running it. Gives the steps and the state after them.
+    ///
+    /// ```swift
+    /// let programs = Gen.steps(from: [0, 0]) { registers, source -> String? in
+    ///     let register = Int(try source.choose(upTo: 1))
+    ///     // This step is only possible in some states.
+    ///     guard registers[register] < 3 else { return nil }
+    ///     registers[register] += 1
+    ///     return "increment \(register)"
+    /// }
+    /// ```
+    ///
+    /// Shrinks by removing steps, which a loop written by hand does less well: the library
+    /// cannot see where its steps begin and end.
+    ///
+    /// - Parameters:
+    ///   - initial: The state before the first step.
+    ///   - count: How many steps are tried. Those that return nil count too, so there can be fewer.
+    ///   - next: Makes a step and changes the state. Return nil if the step is not possible: it is then
+    ///     left out, and the state stays as it was.
+    public static func steps<State: Sendable, Step>(
+        from initial: State, count: ClosedRange<Int> = 0...100,
+        _ next: @escaping @Sendable (inout State, inout Source) throws -> Step?
+    ) -> Gen<(steps: [Step], state: State)> where T == (steps: [Step], state: State) {
+        precondition(count.lowerBound >= 0)
+        return Gen { source in
+            var steps: [Step] = []
+            var state = initial
+            var tried = 0
+            while true {
+                let start = source.recording.count
+                guard try source.chooseToContinue(after: tried, in: count) else { break }
+                var changed = state
+                if let step = try next(&changed, &source) {
+                    steps.append(step)
+                    state = changed
+                }
+                source.markElement(from: start)
+                tried += 1
+            }
+            return (steps, state)
+        }
+    }
+
     /// A set whose size is in `count`. Shrinks by removing elements. If the elements
     /// have too few values for the smallest size, the case is discarded.
     public static func set<E: Hashable & Sendable>(of element: Gen<E>, count: ClosedRange<Int> = 0...100) -> Gen<Set<E>> where T == Set<E> {

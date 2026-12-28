@@ -72,13 +72,13 @@ theorem is [proved](#what-a-result-means), not only tested.
 
 It needs Swift 6 and has no third-party dependencies.
 
-> **Status:** this is 0.4.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
+> **Status:** this is 0.5.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
 
 ## Adding it to a package
 
 ```swift
 // In `dependencies` of the package:
-.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.4.0")
+.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.5.0")
 
 // In `dependencies` of a test target:
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")
@@ -456,7 +456,7 @@ values, written out with `element(of:)`. Such a check says nothing about others:
 
 ## Generators
 
-`.int`, `.int(in:)`, `.bool`, `.element(of:)`, `.array(of:count:)`, `.set(of:count:)` and `.oneOf(…)` are built in, and `map`
+`.int`, `.int(in:)`, `.bool`, `.element(of:)`, `.array(of:count:)`, `.set(of:count:)`, `.steps(from:count:_:)` and `.oneOf(…)` are built in, and `map`
 and `flatMap` combine them:
 
 ```swift
@@ -483,6 +483,22 @@ Gen { source in
 }
 ```
 
+`Gen.steps` makes steps that depend on the state so far, such as a program that is built by running it. The closure changes
+the state and returns a step, or nil if that step is not possible:
+
+```swift
+let programs = Gen.steps(from: [0, 0], count: 1...8) { registers, source -> String? in
+    let register = Int(try source.choose(upTo: 1))
+    guard registers[register] < 3 else { return nil }
+    registers[register] += 1
+    return "increment \(register)"
+}
+```
+
+A value `run` of it has `run.steps`, and `run.state` after the last of them. Prefer it to a loop of your own:
+shrinking can then remove and replace whole steps. If the first state is random too, call
+`Gen.steps(from: start) { … }.run(&source)` in a generator.
+
 The library records these numbers. It shrinks the recording and runs the generator again, so every generator shrinks,
 and shrunk values keep the generator's invariants.
 
@@ -491,6 +507,7 @@ and shrunk values keep the generator's invariants.
 ```swift
 try check(property)                                  // 1,000 cases, random seed
 try check(property, seed: 42, cases: 100_000)        // repeat a run, or run longer
+try check(property, shrinkLimit: 200_000)            // shrink for longer, if a report says it stopped early
 try check(property, replaying: [1, 1, 1, 0, 0])      // only the counterexample from a report
 try check(property, exhaustively: Bound(length: 4, values: 3))   // every case up to a bound
 ```
@@ -502,8 +519,9 @@ its line and goes on.
   sampled ones start a new search for each value, so ∀x ∃y can cost 1,000 × 1,000 evaluations, and ∃x ∀y up to 1,000 × 11,000.
 - **Shrinking** prefers fewer steps and elements, then shorter recordings, then smaller numbers. It also tries to remove any
   two steps, and to replace two by one. It still stops at a local minimum: with ten bugs
-  planted in the Patricia tree, 16 of 10,000 reports had one to three steps more than the fewest possible.
-  An inconclusive result is not shrunk, since it is not a counterexample. An exhaustive check does not need to shrink.
+  planted in the Patricia tree, 14 of 10,000 reports had one to three steps more than the fewest possible.
+  It runs the property at most 20,000 times. If it needs more, the report says that it stopped at `shrinkLimit`, which you
+  can raise. An inconclusive result is not shrunk, since it is not a counterexample. An exhaustive check does not need to shrink.
 - **A seed** repeats a run only with the same version of the library.
 
 ## Swift pitfalls

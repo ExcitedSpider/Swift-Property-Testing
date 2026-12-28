@@ -40,6 +40,25 @@ private final class Seen<T> { var values: [T] = [] }
     }
 
     /// Only a search that left nothing out can prove a ∀, or refute an ∃.
+    /// Every sequence of up to 3 coin flips without two heads in a row.
+    @Test func dependentSteps() {
+        let seen = Seen<String>()
+        let flips = Gen.steps(from: "", count: 0...3) { state, source in
+            let face = try source.choose(upTo: 1) == 0 ? "t" : "h"
+            let last = state.last
+            state += face
+            // Too late to leave the state alone: it has to be restored.
+            return last == "h" && face == "h" ? nil : face
+        }
+        let report = examine(
+            forAll(flips) { steps, state in
+                seen.values.append(state)
+                return steps.joined() == state && !state.contains("hh")
+            }, exhaustively: Bound(length: 3, values: 1))
+        #expect(report.headline == "proved")
+        #expect(Set(seen.values) == ["", "t", "h", "tt", "th", "ht", "ttt", "tth", "tht", "htt", "hth"])
+    }
+
     @Test func verdicts() {
         let digits = Gen.int(in: 0...9)
         #expect(outcome(forAll(digits) { $0 < 10 }, length: 0, values: 10).contains("proved"))

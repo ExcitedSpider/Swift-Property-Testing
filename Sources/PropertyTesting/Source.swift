@@ -95,6 +95,18 @@ public struct Source {
         return try record(1) { $0.below(outOf) == 0 ? 0 : 1 } == 1
     }
 
+    /// The same for a list whose length is in `count`. It always takes one choice, also where the
+    /// answer is fixed. Then all elements look alike, and one that is removed from the longest
+    /// list leaves the choice that ends it.
+    mutating func chooseToContinue(after tried: Int, in count: ClosedRange<Int>) throws -> Bool {
+        if tried < count.lowerBound {
+            _ = try record(isExhaustive ? 0 : 1) { _ in 1 }
+            return true
+        }
+        if tried == count.upperBound { return try record(0) { _ in 0 } == 1 }
+        return try chooseToContinue(after: tried, outOf: 10)
+    }
+
     /// Adds the choices of a nested search, so that replay can repeat them.
     mutating func append(_ other: Source) {
         elements += other.elements.map { $0.lowerBound + recording.count..<$0.upperBound + recording.count }

@@ -4,14 +4,17 @@
 ///   - property: What should be true.
 ///   - seed: Repeats an earlier run. Random by default, and always in the report.
 ///   - cases: How many samples each search tries.
+///   - shrinkLimit: How many times shrinking may run the property. Raise it if the report says that
+///     shrinking stopped at the limit. With 0, the counterexample is reported as it was found.
 ///   - recording: Repeats only the counterexample with this recording, from a report.
 ///
 /// A trap in the code under test, such as an index out of range, ends the process
 /// without a report. To find such a case, pass a fixed `seed`.
 public func check(
-    _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000, replaying recording: [UInt64]? = nil
+    _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000,
+    replaying recording: [UInt64]? = nil
 ) throws {
-    let report = examine(property, seed: seed, cases: cases, replaying: recording)
+    let report = examine(property, seed: seed, cases: cases, shrinkLimit: shrinkLimit, replaying: recording)
     if !report.passes { throw PropertyFailure(report: report) }
 }
 
@@ -89,10 +92,11 @@ package struct Report: CustomStringConvertible {
 
 /// Evaluates a property, and shrinks the counterexample if there is one.
 package func examine(
-    _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000,
-    replaying recording: [UInt64]? = nil, shrinkBudget: Int = 20_000
+    _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000,
+    replaying recording: [UInt64]? = nil
 ) -> Report {
     precondition(cases > 0, "a check without cases would pass vacuously")
+    precondition(shrinkLimit >= 0, "shrinkLimit cannot be negative")
     let formula = property.asProperty.formula
     let seed = seed ?? .random(in: .min ... .max)
     let evaluator = recording.map(Evaluator.init(replaying:)) ?? Evaluator(seed: seed, cases: cases)
@@ -111,7 +115,7 @@ package func examine(
         return report
     }
 
-    let shrunk = shrink(smallest.source, budget: shrinkBudget) { candidate in
+    let shrunk = shrink(smallest.source, limit: shrinkLimit) { candidate in
         guard let found = replay(formula, candidate) else { return nil }
         if isSimpler(found.source, than: smallest.source) { smallest = found }
         return found.source
@@ -121,7 +125,7 @@ package func examine(
     report.recording = smallest.recording
     report.notes.append(
         "shrunk from \(failure.recording.count) to \(smallest.recording.count) choices in \(shrunk.runs) runs"
-            + (shrunk.ranOutOfBudget ? " (budget ran out, may not be minimal)" : ""))
+            + (shrunk.reachedLimit ? " (stopped at shrinkLimit, may not be minimal)" : ""))
     if failure.headline != smallest.headline {
         report.notes.append("before shrinking, it \(failure.headline)")
     }
