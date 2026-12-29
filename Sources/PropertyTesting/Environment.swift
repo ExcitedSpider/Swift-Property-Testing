@@ -10,19 +10,21 @@ import Android
 import ucrt
 #endif
 
-/// The seed and the number of cases for one check. Environment variables win over what the test says, so that
+/// The seed, the number of cases and the limit on shrinking for one check. Environment variables win over what the test says, so that
 /// tests with a fixed seed can also run longer, or with another one.
 struct Settings {
     static let seedVariable = "PROPERTY_TESTING_SEED"
     static let casesVariable = "PROPERTY_TESTING_CASES"
+    static let shrinkLimitVariable = "PROPERTY_TESTING_SHRINK_LIMIT"
 
     var seed: UInt64?
     var cases: Int
+    var shrinkLimit: Int
     /// For the report, if the environment changed anything.
     var note: String?
 
     /// - Parameter value: The value of an environment variable. An empty one counts as not set, as CI systems do.
-    init(seed: UInt64?, cases: Int, environment value: (String) -> String?) throws {
+    init(seed: UInt64?, cases: Int, shrinkLimit: Int, environment value: (String) -> String?) throws {
         func parse<N: FixedWidthInteger>(_ name: String, _ expected: String, atLeast minimum: N) throws -> N? {
             guard let text = value(name), !text.isEmpty else { return nil }
             guard let number = N(text), number >= minimum else {
@@ -32,7 +34,8 @@ struct Settings {
         }
         let newSeed = try parse(Self.seedVariable, "a number from 0 to \(UInt64.max)", atLeast: UInt64(0))
         let newCases = try parse(Self.casesVariable, "a number above 0", atLeast: 1)
-        (self.seed, self.cases) = (newSeed ?? seed, newCases ?? cases)
+        let newLimit = try parse(Self.shrinkLimitVariable, "a number from 0", atLeast: 0)
+        (self.seed, self.cases, self.shrinkLimit) = (newSeed ?? seed, newCases ?? cases, newLimit ?? shrinkLimit)
 
         var (set, replaced): ([String], [String]) = ([], [])
         if let newSeed {
@@ -42,6 +45,10 @@ struct Settings {
         if let newCases {
             set.append("\(Self.casesVariable)=\(newCases)")
             replaced.append("\(cases) cases")
+        }
+        if let newLimit {
+            set.append("\(Self.shrinkLimitVariable)=\(newLimit)")
+            replaced.append("shrinkLimit \(shrinkLimit)")
         }
         if !set.isEmpty {
             note = "set by the environment: \(set.joined(separator: " ")), instead of \(replaced.joined(separator: " and "))"
@@ -58,3 +65,9 @@ struct InvalidSetting: Error, CustomStringConvertible {
 }
 
 func environmentVariable(_ name: String) -> String? { getenv(name).map { String(cString: $0) } }
+
+/// Prints at once. Output to a file or a pipe, as in CI, would otherwise wait in a buffer.
+package func printNow(_ text: String) {
+    print(text)
+    fflush(nil)
+}

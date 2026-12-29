@@ -322,7 +322,7 @@ extension Report {
             return source(of: candidate)
         }
         #expect(result.recording == [500])
-        #expect(!result.reachedLimit)
+        #expect(result.stoppedBy == nil)
     }
 
     /// Two toggles can go, but neither can alone, and they are not neighbours.
@@ -372,7 +372,7 @@ extension Report {
         let result = shrink(source(of: (0..<20).map { $0 * 31 }), limit: 1_000_000) { candidate in
             rng.below(3) == 0 ? source(of: candidate + Array(repeating: 9, count: rng.below(3))) : nil
         }
-        #expect(!result.reachedLimit)
+        #expect(result.stoppedBy == nil)
     }
 
     @Test func theLimitIsKeptAndReported() {
@@ -384,6 +384,77 @@ extension Report {
         #expect(report(limit: 3).contains("in 3 runs (stopped at shrinkLimit, may not be minimal)"))
         #expect(report(limit: 0).contains("in 0 runs (stopped at shrinkLimit, may not be minimal)"))
         #expect(!report(limit: 20_000).contains("shrinkLimit"))
+    }
+
+    @Test func shrinkingStopsWhenTheTimeIsUp() throws {
+        let property = forAll(.array(of: .int)) { $0.count < 5 }
+        do {
+            try check(property, seed: 1, shrinkFor: .zero)
+            Issue.record("passed")
+        } catch { #expect("\(error)".contains("in 0 runs (stopped at shrinkFor, may not be minimal)")) }
+        let relaxed = examine(property, seed: 1, shrinkFor: .seconds(3600))
+        #expect(relaxed.description == examine(property, seed: 1).description)
+    }
+
+    /// Shrinking can take long, so a slow check says early what it has found.
+    @Test func slowChecksShowACounterexampleBeforeShrinkingEnds() throws {
+        let property = forAll(.array(of: .int)) { $0.count < 5 }
+        var texts: [String] = []
+        let report = examine(property, seed: 1, announceAfter: .zero) { texts.append($0) }
+        #expect(texts.count == 1)
+        let text = try #require(texts.first)
+        #expect(text.contains("still shrinking") && text.contains("refuted\n  ∀ fails for [") && text.contains("seed 1"))
+        // It can be replayed, and it is not the final one.
+        #expect(text.contains("replaying: [") && !text.contains("replaying: \(report.recording)"))
+        texts = []
+        _ = examine(property, seed: 1, announceAfter: .seconds(3600)) { texts.append($0) }
+        #expect(texts.isEmpty)
+    }
+
+    /// The pattern in the README: definitions, and later parts that refer to them.
+    @Test(arguments: 0..<40)
+    func unusedDefinitionsAreRemoved(seed: Int) throws {
+        struct Function: CustomStringConvertible {
+            let work: Int, calls: [Int]
+            var description: String { "\(work)\(calls)" }
+        }
+        let functions = Gen.steps(from: 0, count: 1...6) { earlier, source -> Function? in
+            let work = Int(try source.choose(upTo: 9))
+            // How far back each called function is. The numbers are always drawn, also for the first function.
+            let calls = try Gen.array(of: .int(in: 1...5), count: 0...2).run(&source).map { earlier - $0 }.filter { $0 >= 0 }
+            earlier += 1
+            return Function(work: work, calls: calls)
+        }
+        let programs = Gen<(functions: [Function], main: [Int])> { source in
+            let functions = try functions.run(&source).steps
+            return (functions, try Gen.array(of: .element(of: functions.indices.reversed()), count: 1...4).run(&source))
+        }
+        /// Main calls a function that does 7 and calls one that does 5.
+        let property = forAll(programs) { program in
+            !program.main.contains { index in
+                let function = program.functions[index]
+                return function.work == 7 && function.calls.contains { program.functions[$0].work == 5 }
+            }
+        }
+        #expect(examine(property, seed: UInt64(seed), cases: 10_000).evidence.first
+            == "∀ fails for (functions: [5[], 7[0]], main: [1])")
+    }
+
+    /// The same with plain numbers from the front, which change when an earlier function goes.
+    @Test(arguments: 0..<20)
+    func removingADefinitionRenumbersTheOthers(seed: Int) {
+        let programs = Gen<(functions: [Int], main: [Int])> { source in
+            let functions = try Gen.array(of: .int(in: 0...9), count: 1...6).run(&source)
+            return (functions, try Gen.array(of: .element(of: Array(functions.indices)), count: 1...4).run(&source))
+        }
+        /// Main calls a function that does 7 right after one that does 5.
+        let property = forAll(programs) { program in
+            let work = program.main.map { program.functions[$0] }
+            return !zip(work, work.dropFirst()).contains { $0 == (5, 7) }
+        }
+        let evidence = examine(property, seed: UInt64(seed), cases: 10_000, shrinkLimit: 2_000).evidence.first
+        #expect(evidence == "∀ fails for (functions: [5, 7], main: [0, 1])"
+            || evidence == "∀ fails for (functions: [7, 5], main: [1, 0])")
     }
 
     /// Zeros at the end make no difference, since replay reads 0 there anyway.
@@ -542,7 +613,7 @@ extension Report {
                 ≡ left:  [1, 0]
                   right: [0, 1]
               seed 3, 1 cases, 0 discards
-              shrunk from 17 to 5 choices in 43 runs
+              shrunk from 17 to 5 choices in 48 runs
               replaying: [1, 1, 1, 0, 0]
             """)
     }

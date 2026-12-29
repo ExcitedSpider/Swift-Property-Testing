@@ -1,5 +1,28 @@
 # Changes
 
+## 0.6.0
+
+Existing tests compile as before. Seeds from 0.5.0 lead to the same cases, except inside nested searches, such as the inner one of
+∀x ∃y. A failure can shrink to another counterexample.
+**Some recordings from 0.5.0 no longer fit:** those of `.array(of:count:)` and `.set(of:count:)` with a smallest size above 0,
+or that reach the largest size. Run the seed again to get a new one.
+
+New:
+
+- `check(parallel: 4) { property }` and `expect(parallel: 4) { property }` run several cases at the same time. The report is the
+  same for any number of threads.
+- `check` and `expect` take `shrinkFor:`, how long shrinking may take, such as `.seconds(60)`. There is no limit by default.
+- The environment variable `PROPERTY_TESTING_SHRINK_LIMIT` wins over `shrinkLimit` in the tests.
+- A check that has taken 5 seconds and is still shrinking prints the smallest counterexample so far.
+- The README shows how to generate definitions and later parts that refer to them, so that unused ones disappear.
+
+Changed:
+
+- The seed of a search inside a case comes from the number of the case, not from the cases before it.
+- Shrinking first tries to remove whole elements and steps. It can also remove one that others are counted from, by lowering the
+  later numbers.
+- Elements can be removed from an array or a set that has a smallest or largest size without disturbing what is drawn after it.
+
 ## 0.5.0
 
 Existing tests compile as before. Seeds and recordings from 0.4.0 lead to the same cases, but a failure can shrink to another

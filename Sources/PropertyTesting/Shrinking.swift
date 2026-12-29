@@ -13,7 +13,8 @@ struct Shrunk {
     var source: Source
     var recording: [UInt64] { source.recording }
     var runs = 0
-    var reachedLimit = false
+    /// The setting that ended shrinking early, if one did.
+    var stoppedBy: String?
 }
 
 /// Smaller numbers worth trying, smallest first: 0, each set bit cleared, and
@@ -77,8 +78,10 @@ private func fingerprint(_ recording: [UInt64]) -> UInt64 {
 /// `failing` replays a candidate, and returns the choices actually made if that
 /// fails, or nil if not. Those can differ from the candidate, so they are what
 /// must be strictly simpler than the best so far. The result is a local minimum,
-/// unless `failing` has run `limit` times.
-func shrink(_ start: Source, limit: Int, failing: ([UInt64]) -> Source?) -> Shrunk {
+/// unless `failing` has run `limit` times or the time is up.
+func shrink(
+    _ start: Source, limit: Int, isTimeUp: () -> Bool = { false }, failing: ([UInt64]) -> Source?
+) -> Shrunk {
     var best = Shrunk(source: start)
     let simpleElements = simpleElements(like: start)
     /// What was replayed so far. It need not be replayed again: `best` only gets simpler,
@@ -89,13 +92,11 @@ func shrink(_ start: Source, limit: Int, failing: ([UInt64]) -> Source?) -> Shru
 
     /// `hasFewerElements` is for a candidate that can be simpler although it is longer.
     func attempt(_ candidate: [UInt64], hasFewerElements: Bool = false) -> Bool {
-        guard hasFewerElements || isSimpler(candidate, than: best.recording) else { return false }
+        guard best.stoppedBy == nil, hasFewerElements || isSimpler(candidate, than: best.recording) else { return false }
         let fingerprint = fingerprint(candidate)
         guard !tried.contains(fingerprint) else { return false }
-        guard best.runs < limit else {
-            best.reachedLimit = true
-            return false
-        }
+        best.stoppedBy = best.runs >= limit ? "shrinkLimit" : isTimeUp() ? "shrinkFor" : nil
+        guard best.stoppedBy == nil else { return false }
         tried.insert(fingerprint)
         best.runs += 1
         guard let actual = failing(candidate), isSimpler(actual, than: best.source) else { return false }
@@ -113,6 +114,47 @@ func shrink(_ start: Source, limit: Int, failing: ([UInt64]) -> Source?) -> Shru
             length /= 2
         }
         return lengths + (1...8).reversed()
+    }
+
+    /// Removes whole elements, the largest first: a definition or a loop with all it has inside.
+    /// This comes first, since it takes one run for each element.
+    func deleteElements() -> Bool {
+        var improved = false
+        var largest = Int.max
+        while let length = best.source.elements.map(\.count).filter({ $0 < largest }).max(), length > 0 {
+            var end = Int.max
+            // From the last one. `elements` changes when one is removed.
+            while let start = best.source.elements.filter({ $0.count == length && $0.lowerBound < end })
+                .map(\.lowerBound).max() {
+                var candidate = best.recording
+                candidate.removeSubrange(start..<start + length)
+                if attempt(candidate) { improved = true }
+                end = start
+            }
+            largest = length
+        }
+        return improved
+    }
+
+    /// Removes an element and lowers later numbers by 1, all that are equal or one of them: for
+    /// numbers that say which element is meant, and that count on from the one that is gone.
+    func deleteElementAndLower() -> Bool {
+        for element in best.source.elements.sorted(by: { ($0.count, $0.lowerBound) > ($1.count, $1.lowerBound) }) {
+            var shorter = best.recording
+            shorter.removeSubrange(element)
+            let later = shorter.indices.filter { $0 >= element.lowerBound && shorter[$0] > 0 }
+            for value in Set(later.map { shorter[$0] }).sorted() {
+                var candidate = shorter
+                for index in later where shorter[index] == value { candidate[index] -= 1 }
+                if attempt(candidate) { return true }
+            }
+            for index in later {
+                var candidate = shorter
+                candidate[index] -= 1
+                if attempt(candidate) { return true }
+            }
+        }
+        return false
     }
 
     func deleteBlocks() -> Bool {
@@ -302,9 +344,10 @@ func shrink(_ start: Source, limit: Int, failing: ([UInt64]) -> Source?) -> Shru
         return false
     }
 
-    while !best.reachedLimit,
-        deleteBlocks() || lowerValues() || lowerTogether() || lowerAndDelete() || moveAmounts() || reorder()
-            || lowerSomeEqual() || deleteAndRaise() || deleteTwoElements() || replaceTwoElements()
+    while best.stoppedBy == nil,
+        deleteElements() || deleteBlocks() || lowerValues() || deleteElementAndLower() || lowerTogether()
+            || lowerAndDelete() || moveAmounts() || reorder() || lowerSomeEqual() || deleteAndRaise()
+            || deleteTwoElements() || replaceTwoElements()
     {}
     return best
 }
