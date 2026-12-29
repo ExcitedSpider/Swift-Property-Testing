@@ -45,11 +45,11 @@ public struct Gen<T>: Sendable {
         precondition(count.lowerBound >= 0)
         return Gen { source in
             var result: [E] = []
-            // One choice before each optional element, not the length up front:
+            // One choice before each element, not the length up front:
             // removing an element then removes one block of the recording.
-            while result.count < count.upperBound {
+            while true {
                 let start = source.recording.count
-                if result.count >= count.lowerBound, try !source.chooseToContinue(after: result.count, outOf: 10) { break }
+                guard try source.chooseToContinue(after: result.count, in: count) else { break }
                 result.append(try element.run(&source))
                 source.markElement(from: start)
             }
@@ -109,9 +109,9 @@ public struct Gen<T>: Sendable {
         return Gen { source in
             var result: Set<E> = []
             var duplicates = 0
-            while result.count < count.upperBound {
+            while true {
                 let start = source.recording.count
-                if result.count >= count.lowerBound, try !source.chooseToContinue(after: result.count, outOf: 10) { break }
+                guard try source.chooseToContinue(after: result.count, in: count) else { break }
                 let isNew = result.insert(try element.run(&source)).inserted
                 source.markElement(from: start)
                 if isNew { continue }

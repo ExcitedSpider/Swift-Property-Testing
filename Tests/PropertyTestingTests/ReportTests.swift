@@ -52,7 +52,7 @@ private struct Guide: Hashable, CustomStringConvertible, CustomReportStringConve
 
 @Suite struct EnvironmentTests {
     private func settings(_ variables: [String: String], seed: UInt64? = 1, cases: Int = 10_000) throws -> Settings {
-        try Settings(seed: seed, cases: cases) { variables[$0] }
+        try Settings(seed: seed, cases: cases, shrinkLimit: 1_000) { variables[$0] }
     }
 
     @Test func theEnvironmentWins() throws {
@@ -62,6 +62,14 @@ private struct Guide: Hashable, CustomStringConvertible, CustomReportStringConve
             + "instead of seed 1 and 10000 cases")
         let seed = try settings(["PROPERTY_TESTING_SEED": "\(UInt64.max)"], seed: nil)
         #expect(seed.seed == .max && seed.cases == 10_000 && seed.note?.hasSuffix("instead of a random seed") == true)
+    }
+
+    @Test func theLimitOnShrinkingCanBeSet() throws {
+        let limit = try settings(["PROPERTY_TESTING_SHRINK_LIMIT": "0"])
+        #expect(limit.shrinkLimit == 0 && limit.cases == 10_000)
+        #expect(limit.note == "set by the environment: PROPERTY_TESTING_SHRINK_LIMIT=0, instead of shrinkLimit 1000")
+        #expect(try settings([:]).shrinkLimit == 1_000)
+        #expect(throws: InvalidSetting.self) { _ = try settings(["PROPERTY_TESTING_SHRINK_LIMIT": "-1"]) }
     }
 
     @Test func withoutVariablesNothingChanges() throws {

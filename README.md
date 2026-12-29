@@ -72,13 +72,13 @@ theorem is [proved](#what-a-result-means), not only tested.
 
 It needs Swift 6 and has no third-party dependencies.
 
-> **Status:** this is 0.5.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
+> **Status:** this is 0.6.0 ([changes](CHANGELOG.md)). The API may still change before 1.0.
 
 ## Adding it to a package
 
 ```swift
 // In `dependencies` of the package:
-.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.5.0")
+.package(url: "https://github.com/ExcitedSpider/Swift-Property-Testing.git", from: "0.6.0")
 
 // In `dependencies` of a test target:
 .product(name: "PropertyTesting", package: "Swift-Property-Testing")
@@ -553,6 +553,34 @@ A value `run` of it has `run.steps`, and `run.state` after the last of them. Pre
 shrinking can then remove and replace whole steps. If the first state is random too, call
 `Gen.steps(from: start) { … }.run(&source)` in a generator.
 
+**Definitions, and later parts that refer to them,** such as functions and the program that calls them, shrink well like this:
+
+```swift
+/// Each function has some work, and calls earlier functions.
+struct Function { let work: Int, calls: [Int] }
+
+let functions = Gen.steps(from: 0, count: 1...6) { index, source -> Function? in
+    let work = Int(try source.choose(upTo: 9))
+    // How far back each called function is.
+    let back = try Gen.array(of: .int(in: 1...5), count: 0...2).run(&source)
+    defer { index += 1 }
+    return Function(work: work, calls: back.map { index - $0 }.filter { $0 >= 0 })
+}
+
+/// The functions, and the ones that the main program calls.
+let programs = Gen { source in
+    let functions = try functions.run(&source).steps
+    let calls = Gen.array(of: .element(of: functions.indices.reversed()), count: 1...4)
+    return (functions: functions, main: try calls.run(&source))
+}
+```
+
+- Make the definitions with `Gen.steps` or `.array`, not with a number of them followed by a loop. After such a number, a
+  definition can only be removed together with a change in another place.
+- Draw everything that belongs to a definition in its own step, not later.
+- Draw the same numbers wherever the definition stands. Here the first function draws calls too, and then drops them.
+- Refer to a definition by how far back it is. Then removing an earlier one changes nothing.
+
 The library records these numbers. It shrinks the recording and runs the generator again, so every generator shrinks,
 and shrunk values keep the generator's invariants.
 
@@ -562,6 +590,7 @@ and shrunk values keep the generator's invariants.
 try check(property)                                  // 1,000 cases, random seed
 try check(property, seed: 42, cases: 100_000)        // repeat a run, or run longer
 try check(property, shrinkLimit: 200_000)            // shrink for longer, if a report says it stopped early
+try check(property, shrinkFor: .seconds(60))         // shrink for a minute at most
 try check(property, replaying: [1, 1, 1, 0, 0])      // only the counterexample from a report
 try check(property, exhaustively: Bound(length: 4, values: 3))   // every case up to a bound
 ```
@@ -573,18 +602,21 @@ its line and goes on.
   sampled ones start a new search for each value, so ∀x ∃y can cost 1,000 × 1,000 evaluations, and ∃x ∀y up to 1,000 × 11,000.
 - **Shrinking** prefers fewer steps and elements, then shorter recordings, then smaller numbers. It also tries to remove any
   two steps, and to replace two by one. It still stops at a local minimum: with ten bugs
-  planted in the Patricia tree, 14 of 10,000 reports had one to three steps more than the fewest possible.
+  planted in the Patricia tree, 13 of 10,000 reports had one or two steps more than the fewest possible.
   It runs the property at most 20,000 times. If it needs more, the report says that it stopped at `shrinkLimit`, which you
-  can raise. An inconclusive result is not shrunk, since it is not a counterexample. An exhaustive check does not need to shrink.
+  can raise. `shrinkFor` also limits the time, but then the same seed can give a larger counterexample on a slower machine.
+  When a check has taken 5 seconds and is still shrinking, it prints the smallest counterexample so far.
+  An inconclusive result is not shrunk, since it is not a counterexample. An exhaustive check does not need to shrink.
 - **A seed** repeats a run only with the same version of the library.
 
 ### Longer runs without editing the tests
 
 ```sh
 PROPERTY_TESTING_SEED=4 PROPERTY_TESTING_CASES=40000 swift test --filter readOverWrite
+PROPERTY_TESTING_SHRINK_LIMIT=100 swift test         # for a quick look at a slow test
 ```
 
-- These variables win over a `seed` and `cases` in the test. The report shows both values, so a failure can be repeated.
+- These variables win over `seed`, `cases` and `shrinkLimit` in the test. The report shows both values, so a failure can be repeated.
 - With `replaying`, and in an exhaustive check, they have no effect.
 - A value that is not a valid number fails the check. An empty one counts as not set.
 - Use `--filter`: the number holds for every search, so a sampled ∀x ∃y can take 40,000 × 40,000 evaluations.

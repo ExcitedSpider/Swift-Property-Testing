@@ -114,3 +114,28 @@ private let programs = Gen.steps(from: [0, 0], count: 1...8) { registers, source
 @Test func registersCountTheIncrements() throws {
     try check(∀(programs, { run in run.steps.count ≡ run.state.reduce(0, +) }))
 }
+
+/// Each function has some work, and calls earlier functions.
+private struct Function { let work: Int, calls: [Int] }
+
+private let functions = Gen.steps(from: 0, count: 1...6) { index, source -> Function? in
+    let work = Int(try source.choose(upTo: 9))
+    // How far back each called function is.
+    let back = try Gen.array(of: .int(in: 1...5), count: 0...2).run(&source)
+    defer { index += 1 }
+    return Function(work: work, calls: back.map { index - $0 }.filter { $0 >= 0 })
+}
+
+/// The functions, and the ones that the main program calls.
+private let callingPrograms = Gen { source in
+    let functions = try functions.run(&source).steps
+    let calls = Gen.array(of: .element(of: functions.indices.reversed()), count: 1...4)
+    return (functions: functions, main: try calls.run(&source))
+}
+
+@Test func functionsCallEarlierOnes() throws {
+    try check(∀(callingPrograms, { program in
+        program.functions.enumerated().allSatisfy { index, function in function.calls.allSatisfy { $0 < index } }
+            && program.main.allSatisfy(program.functions.indices.contains)
+    }))
+}
