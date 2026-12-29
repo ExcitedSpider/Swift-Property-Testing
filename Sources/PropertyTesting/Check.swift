@@ -132,11 +132,20 @@ package func examine(
     let formula = property.asProperty.formula
     let seed = seed ?? .random(in: .min ... .max)
     let evaluator = recording.map(Evaluator.init(replaying:)) ?? Evaluator(seed: seed, cases: cases)
+    return examine(formula, evaluator, seed: seed, shrinkLimit: shrinkLimit, replaying: recording) {}
+}
+
+/// Shrinks the counterexample if there is one, after calling `afterSearch`.
+func examine(
+    _ formula: Formula, _ evaluator: Evaluator, seed: UInt64, shrinkLimit: Int, replaying recording: [UInt64]? = nil,
+    afterSearch: () throws -> Void
+) rethrows -> Report {
     var report = Report(outcome: .gaveUp, seed: seed)
 
     let failure = report.evaluate(formula, evaluator, isReplay: recording != nil)
     report.cases = evaluator.cases
     report.discards = evaluator.discards
+    try afterSearch()
 
     guard let failure else { return report }
     report.recording = failure.recording

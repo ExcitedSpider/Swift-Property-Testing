@@ -1,5 +1,17 @@
 # Changes
 
+## 0.6.0
+
+New:
+
+- `check(parallel: 4) { property }` and `expect(parallel: 4) { property }` run several cases at the same time. The report is the
+  same for any number of threads.
+
+Changed:
+
+- Seeds from 0.5.0 lead to other cases inside nested searches, such as the inner one of ∀x ∃y. Other seeds, and all recordings, lead to
+  the same cases as before.
+
 ## 0.5.0
 
 Existing tests compile as before. Seeds and recordings from 0.4.0 lead to the same cases, but a failure can shrink to another

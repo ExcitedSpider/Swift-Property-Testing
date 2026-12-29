@@ -39,6 +39,7 @@ result means, and pitfalls. This reference lists every declaration.
 
 - ``check(_:seed:cases:shrinkLimit:replaying:)``
 - ``check(_:exhaustively:)``
+- ``check(seed:cases:shrinkLimit:parallel:_:)``
 - ``Bound``
 - ``CheckReport``
 - ``PropertyFailure``

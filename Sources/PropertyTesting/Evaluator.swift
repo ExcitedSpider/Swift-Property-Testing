@@ -36,8 +36,9 @@ struct GaveUp: Error {}
 final class Evaluator {
     enum Player { case refuter, prover }
 
-    private(set) var cases = 0
-    private(set) var discards = 0
+    private var tally = Tally()
+    private(set) var cases: Int { get { tally.cases } set { tally.cases = newValue } }
+    private(set) var discards: Int { get { tally.discards } set { tally.discards = newValue } }
     /// The refuter's source. After a failure, its recording is the counterexample.
     private(set) var refuter: Source
     private var prover = Source(replaying: [])
@@ -62,18 +63,14 @@ final class Evaluator {
     /// How much longer.
     private static let confirmation = 10
     private var seeds: SeededRNG
-    /// Whether each `==>` and each finite ∀ was ever exercised, by place in the formula.
-    private var exercised: [UInt64: Bool] = [:]
-    /// Whether the condition of each operation ever held, by place in the formula.
-    private var conditions: [UInt64: [Requirement: Bool]] = [:]
-    /// What `covering` counted, by place in the formula. Only for cases that were not discarded.
-    private var coverage: [UInt64: Coverage] = [:]
-    /// What `knownIssue` counted, by place in the formula. A skipped case counts, although it is discarded.
-    private var knownIssues: [UInt64: KnownIssueCount] = [:]
+    /// The threads that share the cases of the next search, if any.
+    private var team: Team?
+    private var teamSearches = 0
     /// The values of the enclosing quantifiers, for reporting a thrown error.
     private var trail: [() -> String] = []
 
-    init(seed: UInt64, cases: Int) {
+    init(seed: UInt64, cases: Int, team: Team? = nil) {
+        self.team = team
         seeds = SeededRNG(seed: seed)
         casesPerSearch = cases
         isReplaying = false
@@ -98,11 +95,11 @@ final class Evaluator {
     }
 
     /// Some `==>` never had a true left side, or some ∀ never had an element.
-    var hasUnexercisedPart: Bool { exercised.values.contains(false) }
+    var hasUnexercisedPart: Bool { tally.exercised.values.contains(false) }
 
     /// What was never met for operations that were drawn.
     var neverEnabled: [String] {
-        let missing = conditions.values.flatMap { $0.filter { !$0.value }.map(\.key) }
+        let missing = tally.conditions.values.flatMap { $0.filter { !$0.value }.map(\.key) }
         func names(_ isIncluded: (Requirement.Kind) -> Bool) -> String? {
             let names = Set(missing.filter { isIncluded($0.kind) }.map(\.name)).sorted()
             return names.isEmpty ? nil : names.joined(separator: ", ")
@@ -117,10 +114,10 @@ final class Evaluator {
 
     /// The share of each class that `covering` names.
     var shares: [(text: String, isEnough: Bool)] {
-        coverage.values.sorted { $0.order < $1.order }.flatMap { $0.lines(isExhaustive: exhaustive != nil) }
+        tally.coverage.values.sorted { $0.order < $1.order }.flatMap { $0.lines(isExhaustive: exhaustive != nil) }
     }
 
-    var knownIssueCounts: [KnownIssueCount] { knownIssues.values.sorted { $0.order < $1.order } }
+    var knownIssueCounts: [KnownIssueCount] { tally.knownIssues.values.sorted { $0.order < $1.order } }
 
     func evaluate(_ formula: Formula) throws -> Finding { try evaluate(formula, negated: false, place: 1) }
 
@@ -139,7 +136,7 @@ final class Evaluator {
             return Finding(verdict: verdict) { ["the run ended before this was settled"] + context().map { "  " + $0 } }
 
         case .conditions(let held, let inner):
-            conditions[place, default: [:]].merge(held) { $0 || $1 }
+            tally.conditions[place, default: [:]].merge(held) { $0 || $1 }
             return try evaluate(inner, negated: negated, place: child(1))
 
         case .covering(let inner, let group, let isMember):
@@ -147,8 +144,8 @@ final class Evaluator {
             let finding = try evaluate(inner, negated: negated, place: child(1))
             // A vacuous case does not test the claim.
             if !finding.isVacuous {
-                let order = coverage.count
-                coverage[place, default: Coverage(order: order)].note(group, isMember: isMember)
+                let order = tally.coverage.count
+                tally.coverage[place, default: Coverage(order: order)].note(group, isMember: isMember)
             }
             return finding
 
@@ -176,7 +173,7 @@ final class Evaluator {
 
         case .implies(let p, let q):
             let left = try evaluate(p, negated: !negated, place: child(1))
-            exercised[place, default: false] = exercised[place, default: false] || left.verdict != .refuted
+            tally.exercised[place, default: false] = tally.exercised[place, default: false] || left.verdict != .refuted
             if left.verdict == .refuted { return Finding(verdict: .proved, isVacuous: true, evidence: left.evidence) }
             let right = try evaluate(calling(q), negated: negated, place: child(2))
             return !left.verdict > right.verdict
@@ -217,17 +214,17 @@ final class Evaluator {
             var allVacuous = true
             for instance in domain.instances {
                 var finding: Finding
-                let counted = coverage
+                let counted = tally.coverage
                 do {
                     finding = try evaluate(instance, symbol, negated: negated, place: child(1))
                     if needsConfirmation(finding, quantifier, player), finding.verdict != result.verdict {
-                        coverage = counted
+                        tally.coverage = counted
                         isConfirming = true
                         defer { isConfirming = false }
                         finding = try evaluate(instance, symbol, negated: negated, place: child(1))
                     }
                 } catch is Discard {
-                    coverage = counted
+                    tally.coverage = counted
                     rejected += 1
                     discards += 1
                     continue
@@ -239,7 +236,7 @@ final class Evaluator {
                     if quantifier.isSettled(by: finding.verdict) { break }
                 }
             }
-            if player == .refuter, domain.mustBeExercised { exercised[place] = exercised[place, default: false] || evaluated }
+            if player == .refuter, domain.mustBeExercised { tally.exercised[place] = tally.exercised[place, default: false] || evaluated }
             result.isVacuous = evaluated && allVacuous
             return result
         }
@@ -249,9 +246,9 @@ final class Evaluator {
         _ issue: KnownIssue, _ claim: () throws -> Formula, negated: Bool, place: UInt64
     ) throws -> Finding {
         guard !trail.isEmpty else { throw Thrown(error: KnownIssueOutsideQuantifier(name: issue.name), evidence: []) }
-        if knownIssues[place] == nil {
-            knownIssues[place] = KnownIssueCount(
-                order: knownIssues.count, name: issue.name, isIntermittent: issue.isIntermittent)
+        if tally.knownIssues[place] == nil {
+            tally.knownIssues[place] = KnownIssueCount(
+                order: tally.knownIssues.count, name: issue.name, isIntermittent: issue.isIntermittent)
         }
 
         let result: Result<Finding, any Error>
@@ -261,11 +258,11 @@ final class Evaluator {
             result = .failure(thrown)
         }
         if case .success(let finding) = result, finding.verdict != .refuted {
-            if try !finding.isVacuous && catching(issue.condition) { knownIssues[place]!.passed += 1 }
+            if try !finding.isVacuous && catching(issue.condition) { tally.knownIssues[place]!.passed += 1 }
             return finding
         }
         guard try catching(issue.condition) else { return try result.get() }
-        knownIssues[place]!.skipped += 1
+        tally.knownIssues[place]!.skipped += 1
         throw Discard()
     }
 
@@ -304,20 +301,23 @@ final class Evaluator {
             (refuter, prover, sampling, isConfirming) = (restored, outer.prover, outer.sampling, outer.isConfirming)
         }
         let seed = seeds.next()
-        var index = 0
-        var tried = 0
-        while tried < wanted {
+        let laterSeeds = seeds
+        defer { seeds = laterSeeds }
+
+        /// Gives a finding if it is enough to end the search.
+        func attempt(_ index: Int) throws -> Finding? {
             let source = Source(rng: SeededRNG(seed: seed, caseIndex: index))
             if player == .refuter { refuter = source } else { (refuter, prover) = (outer.refuter, source) }
             sampling = player
-            index += 1
-            let counted = coverage
+            // The searches inside a case must not depend on the cases before it.
+            seeds = SeededRNG(seed: ~seed, caseIndex: index)
+            let counted = tally.coverage
             do {
                 var finding = try sample(quantifier, player, draw, negated: negated, place: place)
                 if needsConfirmation(finding, quantifier, player) {
                     // The same sample again.
                     (refuter, prover) = (outer.refuter, Source(replaying: prover.recording))
-                    coverage = counted
+                    tally.coverage = counted
                     isConfirming = true
                     defer { isConfirming = false }
                     finding = try sample(quantifier, player, draw, negated: negated, place: place)
@@ -326,22 +326,70 @@ final class Evaluator {
                 // A vacuous case must not help a claim to pass, but it can refute
                 // one: x with P false is a counterexample to ∀x. !(P ==> Q).
                 if finding.isVacuous, !(isEnough && player == .refuter) { throw Discard() }
+                return isEnough ? finding : nil
+            } catch let discard as Discard {
+                tally.coverage = counted
+                throw discard
+            }
+        }
+        func nothingFound(_ tried: Int) -> Finding {
+            Finding(verdict: quantifier.unsettled) {
+                ["\(quantifier.symbol) has no \(quantifier == .forAll ? "counterexample" : "witness") in \(tried) samples"]
+            }
+        }
+
+        if let team {
+            let before = tally
+            self.team = nil
+            defer { self.team = team }
+            teamSearches += 1
+            let search = try team.search(teamSearches - 1, place: place, wanted: wanted) { index in
+                tally = Tally()
+                let outcome: Team.Outcome
+                do {
+                    outcome = try attempt(index).map {
+                        .decided(.found($0.verdict, isVacuous: $0.isVacuous, evidence: $0.evidence()))
+                    } ?? .passed
+                } catch is Discard {
+                    outcome = .discarded
+                } catch {
+                    outcome = .decided(.threw(error))
+                }
+                return Team.Case(outcome: outcome, tally: tally, refuter: refuter)
+            }
+            tally = before
+            tally.add(search.tally)
+            refuter = search.refuter
+            switch search.end! {
+            case .exhausted: return nothingFound(search.tried)
+            case .gaveUp: throw GaveUp()
+            case .decided(.found(let verdict, let isVacuous, let evidence)):
+                return Finding(verdict: verdict, isVacuous: isVacuous) { evidence }
+            case .decided(.threw(let error)): throw error
+            }
+        }
+
+        var index = 0
+        var tried = 0
+        while tried < wanted {
+            defer { index += 1 }
+            do {
+                let finding = try attempt(index)
                 tried += 1
                 cases += 1
-                if isEnough { return finding }
+                if let finding { return finding }
             } catch is Discard {
-                coverage = counted
                 discards += 1
-                if index - tried > wanted * 10 { throw GaveUp() }
+                if Self.isTooMany(discards: index + 1 - tried, wanted: wanted) { throw GaveUp() }
             } catch {
                 cases += 1
                 throw error
             }
         }
-        return Finding(verdict: quantifier.unsettled) { [tried] in
-            ["\(quantifier.symbol) has no \(quantifier == .forAll ? "counterexample" : "witness") in \(tried) samples"]
-        }
+        return nothingFound(tried)
     }
+
+    static func isTooMany(discards: Int, wanted: Int) -> Bool { discards > wanted * 10 }
 
     /// Tries every case. The refuter goes on after a counterexample, but only to
     /// simpler ones, so that the one it ends with is the simplest.
@@ -380,7 +428,7 @@ final class Evaluator {
             }
             remaining -= 1
             let casesBefore = cases
-            let counted = coverage
+            let counted = tally.coverage
             if player == .refuter { refuter = Source(enumeration) } else { (refuter, prover) = (outer.refuter, Source(enumeration)) }
             do {
                 let instance = try catching { try player == .refuter ? draw(&refuter) : draw(&prover) }
@@ -389,7 +437,7 @@ final class Evaluator {
                 if player == .refuter, quantifier.isSettled(by: finding.verdict) {
                     found(.success(finding))
                 } else if finding.isVacuous {
-                    coverage = counted
+                    tally.coverage = counted
                     discards += 1
                     onlyVacuous = tried == 0
                     // It does not help the prover, who then cannot claim to have tried it.
@@ -405,10 +453,10 @@ final class Evaluator {
                     if combined != verdict { (verdict, decisive) = (combined, finding) }
                 }
             } catch is Discard {
-                coverage = counted
+                tally.coverage = counted
                 discards += 1
             } catch is TooLong {
-                coverage = counted
+                tally.coverage = counted
             } catch let error as Thrown where player == .refuter {
                 cases += 1
                 found(.failure(error))
@@ -422,7 +470,7 @@ final class Evaluator {
             guard let next = source.enumeration!.next(after: source.recording) else { break }
             enumeration.path = next
         }
-        if player == .refuter { exercised[place] = exercised[place, default: false] || tried > 0 || counterexample != nil }
+        if player == .refuter { tally.exercised[place] = tally.exercised[place, default: false] || tried > 0 || counterexample != nil }
         if let counterexample { return try counterexample.result.get() }
 
         let result = quantifier.verdict([verdict], coversDomain: !isIncomplete)
@@ -486,7 +534,7 @@ extension Evaluator {
         evaluator.allowsSampling = false
         do {
             let finding = try evaluator.evaluate(rule)
-            return (finding.verdict.passes ? nil : finding.evidence(), evaluator.exercised)
+            return (finding.verdict.passes ? nil : finding.evidence(), evaluator.tally.exercised)
         } catch let thrown as Thrown {
             throw thrown.error
         }

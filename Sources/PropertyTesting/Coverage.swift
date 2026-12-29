@@ -93,6 +93,16 @@ struct Coverage {
         classes[group.name] = entry
     }
 
+    mutating func add(_ later: Coverage) {
+        total += later.total
+        for (name, group) in later.classes.sorted(by: { $0.value.order < $1.value.order }) {
+            var entry = classes[name] ?? Class(order: classes.count)
+            entry.count += group.count
+            entry.minimum = max(entry.minimum, group.minimum)
+            classes[name] = entry
+        }
+    }
+
     /// The classes in the order of their first case, with their shares, and whether each is large enough.
     func lines(isExhaustive: Bool) -> [(text: String, isEnough: Bool)] {
         classes.sorted { $0.value.order < $1.value.order }.map { name, group in

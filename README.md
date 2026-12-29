@@ -564,6 +564,7 @@ try check(property, seed: 42, cases: 100_000)        // repeat a run, or run lon
 try check(property, shrinkLimit: 200_000)            // shrink for longer, if a report says it stopped early
 try check(property, replaying: [1, 1, 1, 0, 0])      // only the counterexample from a report
 try check(property, exhaustively: Bound(length: 4, values: 3))   // every case up to a bound
+try check(cases: 200, parallel: 4) { property }      // four cases at a time
 ```
 
 `check` throws, which ends the test. If it passes, it returns [a report](#what-the-cases-cover) that you can print. `expect`, from `PropertyExpectations`, takes the same arguments, but records an issue at
@@ -588,6 +589,27 @@ PROPERTY_TESTING_SEED=4 PROPERTY_TESTING_CASES=40000 swift test --filter readOve
 - With `replaying`, and in an exhaustive check, they have no effect.
 - A value that is not a valid number fails the check. An empty one counts as not set.
 - Use `--filter`: the number holds for every search, so a sampled ∀x ∃y can take 40,000 × 40,000 evaluations.
+
+### Slow cases in parallel
+
+If one case takes long, for example since it runs a program, let several threads share the cases:
+
+```swift
+try check(cases: 200, parallel: 4) {
+    let compiler = try Compiler(directory: temporaryDirectory())   // one for each thread
+    return ∀(programs, { program in try compiler.output(of: program) ≡ interpret(program) })
+}
+```
+
+- **The report is the same** for any number of threads, so a seed from a parallel run also repeats it on one thread. This holds
+  if no case depends on those before it.
+- The closure makes the property, once on every thread. What it creates is not shared between threads, and need not be
+  `Sendable`. What it uses from outside must be.
+- It returns before the first case runs. Clean up in a `deinit`, not in a `defer`.
+- With 4 threads on 4 cores, cases that each run a program took a quarter of the time. For cases of a few microseconds, one
+  thread is faster.
+- Shrinking uses one thread. A search in a collection, such as ∀(0..<100, …), gets no faster, and an exhaustive check has no
+  `parallel`.
 
 ### Your own text for a value
 

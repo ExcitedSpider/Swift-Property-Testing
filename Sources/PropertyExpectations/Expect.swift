@@ -9,6 +9,16 @@ public func expect(
     record(sourceLocation) { try check(property, seed: seed, cases: cases, shrinkLimit: shrinkLimit, replaying: recording) }
 }
 
+/// Like `check(seed:cases:shrinkLimit:parallel:_:)`, but records an issue and lets the test go on.
+public func expect<P: Proposition>(
+    seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000, parallel threads: Int,
+    sourceLocation: SourceLocation = #_sourceLocation, _ property: @escaping @Sendable () throws -> P
+) {
+    record(sourceLocation) {
+        try check(seed: seed, cases: cases, shrinkLimit: shrinkLimit, parallel: threads, property)
+    }
+}
+
 /// Like `check(_:exhaustively:)`, but records an issue and lets the test go on.
 public func expect(
     _ property: some Proposition, exhaustively bound: Bound, sourceLocation: SourceLocation = #_sourceLocation
