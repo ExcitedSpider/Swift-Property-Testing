@@ -140,6 +140,19 @@ private final class Counter { var runs = 0 }
         withKnownIssue { expect(cases: 20, parallel: 2) { forAll(.int) { $0 != $0 } } }
     }
 
+    @Test func shrinkOptionsApply() throws {
+        var announced: [String] = []
+        let report = try examine(
+            seed: 1, shrinkFor: .zero, parallel: 2, announceAfter: .zero, announce: { announced.append($0) }
+        ) { forAll(.array(of: .int)) { $0.count < 5 } }
+        #expect(report.description.contains("stopped at shrinkFor"))
+        let full = try examine(
+            seed: 1, parallel: 2, announceAfter: .zero, announce: { announced.append($0) }
+        ) { forAll(.array(of: .int)) { $0.count < 5 } }
+        #expect(!full.description.contains("stopped"))
+        #expect(announced.count == 1)
+    }
+
     /// Plants an error: a property that depends on the thread must not pass for another reason.
     @Test func equalityCanFail() throws {
         let one = try examine(seed: 1, cases: 50, parallel: 4) { forAll(.int(in: 0...9)) { $0 != 3 } }.description

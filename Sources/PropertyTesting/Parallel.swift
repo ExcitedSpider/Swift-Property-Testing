@@ -11,7 +11,7 @@ import Musl
 import Android
 #endif
 
-/// Like ``check(_:seed:cases:shrinkLimit:replaying:)``, but runs the cases on several threads. Use it when a
+/// Like ``check(_:seed:cases:shrinkLimit:shrinkFor:replaying:)``, but runs the cases on several threads. Use it when a
 /// single case is slow, such as one that runs a program.
 ///
 ///     try check(cases: 200, parallel: 4) {
@@ -25,30 +25,36 @@ import Android
 ///   - seed: Repeats an earlier run. Random by default, and always in the report.
 ///   - cases: How many samples each search tries.
 ///   - shrinkLimit: How many times shrinking may run the property. Shrinking uses one thread.
+///   - shrinkFor: How long shrinking may take, if there is a limit.
 ///   - threads: How many cases run at the same time. More than the number of processor cores rarely helps.
 ///   - property: Makes the property. It is called once on every thread, so what it makes is not shared, and
 ///     need not be Sendable. It must give the same property each time. It returns before the first case runs, so
 ///     clean up in a `deinit`, not in a `defer`.
 @discardableResult
 public func check<P: Proposition>(
-    seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000, parallel threads: Int,
-    _ property: @escaping @Sendable () throws -> P
+    seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000, shrinkFor: Duration? = nil,
+    parallel threads: Int, _ property: @escaping @Sendable () throws -> P
 ) throws -> CheckReport {
-    let settings = try Settings(seed: seed, cases: cases, environment: environmentVariable)
+    let settings = try Settings(
+        seed: seed, cases: cases, shrinkLimit: shrinkLimit, environment: environmentVariable)
     var report = try examine(
-        seed: settings.seed, cases: settings.cases, shrinkLimit: shrinkLimit, parallel: threads, property)
+        seed: settings.seed, cases: settings.cases, shrinkLimit: settings.shrinkLimit, shrinkFor: shrinkFor,
+        parallel: threads, property)
     if let note = settings.note { report.notes.insert(note, at: 0) }
     if !report.passes { throw PropertyFailure(report: report) }
     return CheckReport(report: report)
 }
 
 package func examine<P: Proposition>(
-    seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000, parallel threads: Int,
+    seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000, shrinkFor: Duration? = nil,
+    parallel threads: Int, announceAfter patience: Duration = .seconds(5), announce: (String) -> Void = printNow,
     _ property: @escaping @Sendable () throws -> P
 ) throws -> Report {
     precondition(threads > 0, "a check needs at least one thread")
     precondition(cases > 0, "a check without cases would pass vacuously")
     precondition(shrinkLimit >= 0, "shrinkLimit cannot be negative")
+    precondition(shrinkFor.map { $0 >= .zero } ?? true, "shrinkFor cannot be negative")
+    let start = ContinuousClock.now
     let seed = seed ?? .random(in: .min ... .max)
     let size = Thread.isAvailable ? threads : 1
     let team = Team(size: size)
@@ -72,7 +78,9 @@ package func examine<P: Proposition>(
         try finish()
         preconditionFailure("a thread failed without an error")
     }
-    return try examine(formula, evaluator, seed: seed, shrinkLimit: shrinkLimit, afterSearch: finish)
+    return try examine(
+        formula, evaluator, seed: seed, shrinkLimit: shrinkLimit, shrinkFor: shrinkFor, replaying: nil,
+        startedAt: start, announceAfter: patience, announce: announce, afterSearch: finish)
 }
 
 /// What the cases of a search counted.

@@ -7,22 +7,29 @@
 ///   - cases: How many samples each search tries.
 ///   - shrinkLimit: How many times shrinking may run the property. Raise it if the report says that
 ///     shrinking stopped at the limit. With 0, the counterexample is reported as it was found.
+///   - shrinkFor: How long shrinking may take, if there is a limit. It stops after the run of the property
+///     that passes this time. A slower machine may then find a larger counterexample with the same seed.
 ///   - recording: Repeats only the counterexample with this recording, from a report.
 ///
 /// A trap in the code under test, such as an index out of range, ends the process
 /// without a report. To find such a case, pass a fixed `seed`.
 ///
-/// The environment variables `PROPERTY_TESTING_SEED` and `PROPERTY_TESTING_CASES` win over `seed` and `cases`,
-/// except with `replaying`.
+/// If the check has taken 5 seconds and is still shrinking, it prints the smallest counterexample so far.
+///
+/// The environment variables `PROPERTY_TESTING_SEED`, `PROPERTY_TESTING_CASES` and `PROPERTY_TESTING_SHRINK_LIMIT`
+/// win over `seed`, `cases` and `shrinkLimit`, except with `replaying`.
 @discardableResult
 public func check(
     _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000,
-    replaying recording: [UInt64]? = nil
+    shrinkFor: Duration? = nil, replaying recording: [UInt64]? = nil
 ) throws -> CheckReport {
     // A recording is one case, which nothing else should change.
-    let settings = try Settings(seed: seed, cases: cases) { recording == nil ? environmentVariable($0) : nil }
+    let settings = try Settings(seed: seed, cases: cases, shrinkLimit: shrinkLimit) {
+        recording == nil ? environmentVariable($0) : nil
+    }
     var report = examine(
-        property, seed: settings.seed, cases: settings.cases, shrinkLimit: shrinkLimit, replaying: recording)
+        property, seed: settings.seed, cases: settings.cases, shrinkLimit: settings.shrinkLimit, shrinkFor: shrinkFor,
+        replaying: recording)
     if let note = settings.note { report.notes.insert(note, at: 0) }
     if !report.passes { throw PropertyFailure(report: report) }
     return CheckReport(report: report)
@@ -122,23 +129,30 @@ package struct Report: CustomStringConvertible {
     }
 }
 
-/// Evaluates a property, and shrinks the counterexample if there is one.
+/// Evaluates a property, and shrinks the counterexample if there is one. If that is slow, `announce` gets the
+/// smallest counterexample so far, once: shrinking can take an hour, and a check that says nothing looks stuck.
 package func examine(
     _ property: some Proposition, seed: UInt64? = nil, cases: Int = 1_000, shrinkLimit: Int = 20_000,
-    replaying recording: [UInt64]? = nil
+    shrinkFor: Duration? = nil, replaying recording: [UInt64]? = nil,
+    announceAfter patience: Duration = .seconds(5), announce: (String) -> Void = printNow
 ) -> Report {
     precondition(cases > 0, "a check without cases would pass vacuously")
     precondition(shrinkLimit >= 0, "shrinkLimit cannot be negative")
+    precondition(shrinkFor.map { $0 >= .zero } ?? true, "shrinkFor cannot be negative")
+    let start = ContinuousClock.now
     let formula = property.asProperty.formula
     let seed = seed ?? .random(in: .min ... .max)
     let evaluator = recording.map(Evaluator.init(replaying:)) ?? Evaluator(seed: seed, cases: cases)
-    return examine(formula, evaluator, seed: seed, shrinkLimit: shrinkLimit, replaying: recording) {}
+    return examine(
+        formula, evaluator, seed: seed, shrinkLimit: shrinkLimit, shrinkFor: shrinkFor, replaying: recording,
+        startedAt: start, announceAfter: patience, announce: announce, afterSearch: {})
 }
 
 /// Shrinks the counterexample if there is one, after calling `afterSearch`.
 func examine(
-    _ formula: Formula, _ evaluator: Evaluator, seed: UInt64, shrinkLimit: Int, replaying recording: [UInt64]? = nil,
-    afterSearch: () throws -> Void
+    _ formula: Formula, _ evaluator: Evaluator, seed: UInt64, shrinkLimit: Int, shrinkFor: Duration?,
+    replaying recording: [UInt64]?, startedAt start: ContinuousClock.Instant, announceAfter patience: Duration,
+    announce: (String) -> Void, afterSearch: () throws -> Void
 ) rethrows -> Report {
     var report = Report(outcome: .gaveUp, seed: seed)
 
@@ -156,17 +170,27 @@ func examine(
         return report
     }
 
-    let shrunk = shrink(smallest.source, limit: shrinkLimit) { candidate in
+    func use(_ failure: Failure) {
+        report.outcome = failure.outcome
+        report.evidence = failure.evidence
+        report.recording = failure.recording
+    }
+    let deadline = shrinkFor.map { ContinuousClock.now + $0 }
+    var hasAnnounced = false
+    let shrunk = shrink(smallest.source, limit: shrinkLimit, isTimeUp: { deadline.map { .now >= $0 } ?? false }) { candidate in
+        if !hasAnnounced, .now - start >= patience {
+            hasAnnounced = true
+            use(smallest)
+            announce("Found a counterexample and still shrinking it. The smallest so far:\n\(report)")
+        }
         guard let found = replay(formula, candidate) else { return nil }
         if isSimpler(found.source, than: smallest.source) { smallest = found }
         return found.source
     }
-    report.outcome = smallest.outcome
-    report.evidence = smallest.evidence
-    report.recording = smallest.recording
+    use(smallest)
     report.notes.append(
         "shrunk from \(failure.recording.count) to \(smallest.recording.count) choices in \(shrunk.runs) runs"
-            + (shrunk.reachedLimit ? " (stopped at shrinkLimit, may not be minimal)" : ""))
+            + (shrunk.stoppedBy.map { " (stopped at \($0), may not be minimal)" } ?? ""))
     if failure.headline != smallest.headline {
         report.notes.append("before shrinking, it \(failure.headline)")
     }
